@@ -105,9 +105,10 @@ function BucketMcpSection({ bucket, origin, saving, onChange }: BucketMcpSection
                   <PropertyRow
                     label="Endpoint"
                     value={endpoint}
-                    valueClassName="font-mono text-xs break-all"
+                    code
                     hint="Streamable HTTP. Send an API key as x-api-key or Authorization: Bearer."
-                    actionSlot={<CopyButton value={endpoint} label={`Copy the endpoint of ${bucket.name}`} />}
+                    copyValue={endpoint}
+                    copyLabel={`Copy the endpoint of ${bucket.name}`}
                   />
                 }
               />
