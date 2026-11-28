@@ -5,8 +5,8 @@ import { z } from 'zod';
 import { magicLinkExposed, magicLinkRequired } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { badInput, forbidden, requireAuth, unauthenticated } from '../core/errors.ts';
-import { SSO_START_PATH } from '../http/sso.ts';
-import { effectiveOidc } from '../sso/settings.ts';
+import { ssoSignInPath } from '../http/sso.ts';
+import { listProviders } from '../sso/resolvers.ts';
 import { requestMagicLink } from './better-auth.ts';
 import { hasOwner, OWNER_EXISTS_CODE, OWNER_EXISTS_MESSAGE } from './owner.ts';
 
@@ -194,11 +194,11 @@ export function applyAuthExtension(schema: GraphQLSchema): GraphQLSchema {
   queries.me.resolve = (_parent: unknown, _args: unknown, context: Context) => loadUser(context, requireAuth(context));
 
   queries.authConfig.resolve = async (_parent: unknown, _args: unknown, context: Context) => {
-    const { config: oidc } = await effectiveOidc(context.db);
+    const [provider] = (await listProviders(context)).providers;
     return {
       secureLocalNet: magicLinkRequired() === false,
       magicLink: magicLinkRequired(),
-      sso: oidc === null ? null : { name: oidc.name, signInPath: SSO_START_PATH },
+      sso: provider === undefined ? null : { name: provider.name, signInPath: ssoSignInPath(provider.providerId) },
       hasOwner: await hasOwner(context.db),
     };
   };
@@ -249,12 +249,12 @@ export function applyAuthExtension(schema: GraphQLSchema): GraphQLSchema {
     // Spent, expired and made-up tokens all throw, and all mean the same thing:
     // this sign-in has to be started again. None of them is an expired session.
     const result = await context.auth.api
-      .verifyOneTimeToken({ body: { token: args.token }, headers: new Headers() })
+      .verifyOidcSignIn({ body: { token: args.token }, headers: new Headers() })
       .catch(() => null);
     if (result === null) {
       throw badInput('Invalid or expired sign-in');
     }
-    return { token: result.session.token, user: await loadUser(context, result.user.id) };
+    return { token: result.token, user: await loadUser(context, result.userId) };
   };
 
   fields.signOut.resolve = async (_parent: unknown, _args: unknown, context: Context) => {

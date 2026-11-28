@@ -3,7 +3,6 @@ import { request as httpRequest, type Server } from 'node:http';
 import { appSettings, type Document, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fixedAuthHost } from '../../auth/auth-host.ts';
 import type { Auth } from '../../auth/better-auth.ts';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { CONTENT_DEFAULTS } from '../../core/defaults.ts';
@@ -81,7 +80,7 @@ describe('document content routes', () => {
     db = await createTestDb();
     auth = createTestAuth(db).auth;
     deps = createTestStorageDeps(db);
-    const app = createApp({ db, authHost: fixedAuthHost(auth), limiter: createRateLimiter(), ...deps });
+    const app = createApp({ db, auth: auth, limiter: createRateLimiter(), ...deps });
     server = await new Promise<Server>((resolve) => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });

@@ -356,7 +356,7 @@ docker exec -it s3-artifacts-mcp-postgres psql -U s3am -d s3am
 ```sql
 SELECT id, email FROM users;                      -- there is one row
 UPDATE users SET email = 'you@example.com';
-DELETE FROM oidc_settings;                        -- only if the provider is gone; restart after
+DELETE FROM sso_providers;                        -- only if the provider is gone
 ```
 
 Elsewhere, run the same with `psql "$DATABASE_URL"`. Then sign in as

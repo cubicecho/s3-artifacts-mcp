@@ -51,6 +51,20 @@ export async function isOwner(db: DB, userId: string): Promise<boolean> {
 }
 
 /**
+ * Whether a caller may change how people sign in: pair or unpair a provider, and see its issuer.
+ *
+ * @param db - The database.
+ * @param userId - The signed-in user, or null.
+ * @returns True for the owner, or for anyone at all while the instance has no owner, so whoever installs
+ *   it can set sign-in up from the login page. Once there is an owner, a stranger could otherwise point
+ *   sign-in at a provider of their own and sign in as the owner's address.
+ */
+export async function mayChangeSignIn(db: DB, userId: string | null): Promise<boolean> {
+  const owner = await ownerId(db);
+  return owner === null || owner === userId;
+}
+
+/**
  * Refuses to make an account once the instance has an owner. better-auth's `user.create.before` hook.
  *
  * @param db - The database.

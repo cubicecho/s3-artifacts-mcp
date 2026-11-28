@@ -1,21 +1,19 @@
+import { DeleteOutcome, type ProviderSummary } from '@cubicecho/better-auth-oidc-pairing';
+import { isAPIError } from 'better-auth/api';
 import { assertObjectType, extendSchema, type GraphQLSchema, parse } from 'graphql';
-import { hasOwner, isOwner } from '../auth/owner.ts';
-import { oidcRedirectUri } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { badInput, conflict, ErrorCode, forbidden, withCode } from '../core/errors.ts';
-import { PairingError, PairingFailure, pair, unpair } from './pairing.ts';
-import { effectiveOidc, SsoSource } from './settings.ts';
+import { forwardedHeaders } from '../http/forwarded.ts';
+import { SSO_CALLBACK_PATH } from '../http/sso.ts';
 
-// Pairing the instance with an OIDC provider from the app (pairing.ts): paste
-// the setup URL the provider gave you, and its button appears on the login page
-// without a restart.
+// Pairing the instance with an OIDC provider from the app: paste the setup URL
+// the provider gave you, and its button appears on the login page at once. The
+// work is @cubicecho/better-auth-oidc-pairing's, through `auth.api`; this keeps
+// the app's GraphQL as it was, with one provider at a time.
 //
-// Who may pair: the owner, or anyone at all while the instance is brand new (no
-// owner yet), so whoever installs it can set sign-in up from the login page
-// before there is an owner to ask. The first account to sign in becomes the
-// owner (auth/owner.ts). Once there is one, a stranger could otherwise point
-// sign-in at a provider of their own and sign in as the owner's address, so only
-// the owner may.
+// Who may pair is `mayChangeSignIn` (auth/owner.ts), which the plugin asks: the
+// owner, or anyone at all while the instance is brand new (no owner yet), so
+// whoever installs it can set sign-in up from the login page.
 //
 // Pairing is the only way to configure a provider: there is no environment override.
 
@@ -37,7 +35,10 @@ const SSO_SDL = parse(`
     name: String
     "Whether the caller may pair a provider, or disconnect the paired one."
     canPair: Boolean!
-    "The redirect URI pairing registers with the provider: better-auth's callback on the origin the caller used."
+    """
+    The paired provider's redirect URI: its callback on the origin the caller used. With none paired, the
+    path every pairing's callback starts with.
+    """
     redirectUri: String!
   }
 
@@ -58,55 +59,83 @@ const SSO_SDL = parse(`
   }
 `);
 
+/** Where the provider in use came from. The GraphQL enum `SsoSource` has the same values. */
+export const SsoSource = {
+  Paired: 'PAIRED',
+  None: 'NONE',
+} as const;
+/** One of the values in `SsoSource`. */
+export type SsoSource = (typeof SsoSource)[keyof typeof SsoSource];
+
+/** What deleting a client at the provider may say without it being worth a warning. */
+const QUIET_OUTCOMES: readonly string[] = [DeleteOutcome.Removed, DeleteOutcome.AlreadyGone, DeleteOutcome.NotManaged];
+
 /**
- * Whether the caller may pair or disconnect a provider.
+ * Lists the providers, and whether the caller may change them.
  *
  * @param ctx - The request.
- * @param source - Where the provider in use comes from.
- * @returns True for the owner, or for anyone while the instance has no owner.
+ * @returns The plugin's answer for the caller's session.
  */
-export async function canPairSso(ctx: Context): Promise<boolean> {
-  if (ctx.userId !== null && (await isOwner(ctx.db, ctx.userId))) {
-    return true;
-  }
-  return (await hasOwner(ctx.db)) === false;
+export async function listProviders(ctx: Context): Promise<{ canPair: boolean; providers: ProviderSummary[] }> {
+  return ctx.auth.api.listOidcProviders({ headers: ctx.headers });
 }
 
+/**
+ * Answers `SsoSetup` for the caller.
+ *
+ * @param ctx - The request.
+ * @returns The provider in use, if any, and whether the caller may change it.
+ */
 async function ssoSetup(ctx: Context) {
-  const { config, source } = await effectiveOidc(ctx.db);
-  const canPair = await canPairSso(ctx);
+  const { canPair, providers } = await listProviders(ctx);
+  const [provider] = providers;
   return {
-    source,
-    issuer: canPair ? (config?.issuer ?? null) : null,
-    name: config?.name ?? null,
+    source: provider === undefined ? SsoSource.None : SsoSource.Paired,
+    issuer: provider?.issuer ?? null,
+    name: provider?.name ?? null,
     canPair,
-    redirectUri: oidcRedirectUri(ctx.origin),
+    redirectUri: `${ctx.origin}${SSO_CALLBACK_PATH}${provider === undefined ? '' : `/${provider.providerId}`}`,
   };
+}
+
+/**
+ * Turns the plugin's refusal into the app's error: the same codes the app has always answered, with the
+ * plugin's reason as `extensions.reason`.
+ *
+ * @param error - What the plugin threw.
+ * @returns The error to throw.
+ */
+function pairingError(error: unknown): unknown {
+  if (isAPIError(error) === false) {
+    return error;
+  }
+  const reason = typeof error.body?.code === 'string' ? error.body.code : undefined;
+  const message = error.body?.message ?? error.message;
+  if (error.status === 'FORBIDDEN') {
+    return forbidden('Only the owner can change how people sign in.');
+  }
+  if (error.status === 'CONFLICT') {
+    return conflict(message);
+  }
+  if (error.status === 'TOO_MANY_REQUESTS') {
+    return withCode(message, ErrorCode.TooManyRequests, { reason });
+  }
+  return withCode(message, ErrorCode.BadUserInput, { reason });
 }
 
 /**
  * Refuses a caller who may not pair.
  *
- * @returns Where the provider in use comes from.
+ * @param ctx - The request.
+ * @returns The providers, as the caller may see them.
  * @throws FORBIDDEN. This is about the instance, not a row, so it is not the NOT_FOUND a row would be.
  */
-async function requirePairing(ctx: Context): Promise<SsoSource> {
-  if ((await canPairSso(ctx)) === false) {
+async function requirePairing(ctx: Context): Promise<ProviderSummary[]> {
+  const { canPair, providers } = await listProviders(ctx);
+  if (canPair === false) {
     throw forbidden('Only the owner can change how people sign in.');
   }
-  const { source } = await effectiveOidc(ctx.db);
-  return source;
-}
-
-/** A pairing failure as an API error, with its reason for the app. */
-function pairingError(error: unknown): unknown {
-  if (error instanceof PairingError === false) {
-    return error;
-  }
-  if (error.reason === PairingFailure.RateLimited) {
-    return withCode(error.message, ErrorCode.TooManyRequests, { reason: error.reason });
-  }
-  return withCode(error.message, ErrorCode.BadUserInput, { reason: error.reason });
+  return providers;
 }
 
 /**
@@ -123,26 +152,39 @@ export function applySsoExtension(schema: GraphQLSchema): GraphQLSchema {
   queries.ssoSetup.resolve = (_parent: unknown, _args: unknown, context: Context) => ssoSetup(context);
 
   mutations.pairSso.resolve = async (_parent: unknown, args: { setupUrl: string }, context: Context) => {
-    const source = await requirePairing(context);
-    if (source === SsoSource.Paired) {
+    const providers = await requirePairing(context);
+    // The plugin keeps several; the app offers one, so a second is a decision to disconnect the first.
+    if (providers.length > 0) {
       throw conflict('This instance is already paired with a provider. Disconnect it first.');
     }
     if (args.setupUrl.trim() === '') {
       throw badInput('Paste the setup URL your provider gave you.');
     }
     try {
-      await pair(context.db, args.setupUrl, oidcRedirectUri(context.origin));
+      // The redirect URI it registers is on the address the caller used, as the plugin reads it from these.
+      await context.auth.api.pairOidcProvider({
+        body: { setupUrl: args.setupUrl },
+        headers: forwardedHeaders(context.origin, context.headers),
+      });
     } catch (error) {
       throw pairingError(error);
     }
-    await context.authHost.rebuild();
     return ssoSetup(context);
   };
 
   mutations.unpairSso.resolve = async (_parent: unknown, _args: unknown, context: Context) => {
-    await requirePairing(context);
-    await unpair(context.db);
-    await context.authHost.rebuild();
+    const providers = await requirePairing(context);
+    for (const provider of providers) {
+      const { deletedAtProvider } = await context.auth.api.unpairOidcProvider({
+        body: { providerId: provider.providerId },
+        headers: context.headers,
+      });
+      const isNoteworthy = QUIET_OUTCOMES.includes(deletedAtProvider) === false;
+      if (isNoteworthy) {
+        // Forgotten anyway; the provider's admin can remove the client on their side.
+        console.warn(`[sso] the provider did not delete the client for ${provider.providerId}: ${deletedAtProvider}`);
+      }
+    }
     return ssoSetup(context);
   };
 

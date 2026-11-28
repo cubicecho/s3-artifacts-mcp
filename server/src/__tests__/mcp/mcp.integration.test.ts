@@ -4,7 +4,6 @@ import { documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fixedAuthHost } from '../../auth/auth-host.ts';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { SecretPurpose } from '../../core/secrets.ts';
 import { HttpStatus } from '../../core/wire.ts';
@@ -107,7 +106,7 @@ describe.skipIf(isConfigured === false)('an agent shares an artifact over MCP', 
     const { key } = await auth.api.createApiKey({ body: { userId: owner, name: 'agent', rateLimitEnabled: false } });
     const app = createApp({
       db,
-      authHost: fixedAuthHost(auth),
+      auth: auth,
       limiter: createRateLimiter(),
       storage: registry,
       secrets,

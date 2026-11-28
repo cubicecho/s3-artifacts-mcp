@@ -7,10 +7,9 @@ import { getTableName, is, sql, Table } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { type ExecutionResult, graphql } from 'graphql';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
-import { type AuthHost, fixedAuthHost } from '../auth/auth-host.ts';
 import { type Auth, createAuth, type MagicLink } from '../auth/better-auth.ts';
 import { createRateLimiter, type RateLimiter } from '../auth/rate-limit.ts';
-import { appUrl, type OidcConfig } from '../core/config.ts';
+import { appUrl } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { createSecretBox, type SecretBox, SecretPurpose } from '../core/secrets.ts';
 import { createSchema } from '../graphql/build-schema.ts';
@@ -56,6 +55,10 @@ export async function resetTestDb(db: TestDb): Promise<void> {
  * @param db - Test db.
  */
 export async function closeTestDb(db: TestDb): Promise<void> {
+  // An auth instance reads the providers table as it starts (the pairing plugin's init), and a test
+  // that never calls it would otherwise close the db under that read.
+  await Promise.all(startups.get(db) ?? []);
+  startups.delete(db);
   // biome-ignore lint/suspicious/noExplicitAny: the PGlite client behind the postgres-js-shaped DB type
   await (db as any).$client.close();
 }
@@ -81,19 +84,26 @@ export interface TestAuth {
  * better-auth over the test db, with magic links captured instead of logged.
  *
  * @param db - The test database.
- * @param [oidc] - An OIDC provider to sign in with. None by default, whatever the environment says.
  */
-export function createTestAuth(db: TestDb, oidc: OidcConfig | null = null): TestAuth {
+export function createTestAuth(db: TestDb): TestAuth {
   const links: MagicLink[] = [];
   const auth = createAuth(db, {
     secret: TEST_SECRET,
-    oidc,
     sendMagicLink: async (link) => {
       links.push(link);
     },
   });
+  // Settled either way: a test that uses the instance meets a failed start itself, through `auth.api`.
+  const startup = auth.$context.then(
+    () => undefined,
+    () => undefined,
+  );
+  startups.set(db, [...(startups.get(db) ?? []), startup]);
   return { auth, links };
 }
+
+/** Each test db's auth instances, still starting. `closeTestDb` waits for them. */
+const startups = new WeakMap<TestDb, Promise<void>[]>();
 
 /**
  * Opens a session for a user straight through better-auth's adapter, as a sign-in would, for a request that
@@ -165,8 +175,6 @@ export interface TestClient {
 export interface ClientOptions {
   /** Pass one to share sessions and captured magic links across clients. Defaults to a fresh `createTestAuth(db).auth`. */
   auth?: Auth;
-  /** Pass one to see pairing rebuild it. Defaults to a host that always hands out `auth`. */
-  authHost?: AuthHost;
   /** Pass a small one to reach the budget. Defaults to `createRateLimiter()`. */
   limiter?: RateLimiter;
   /** Client address the limiter keys on. Defaults to `TEST_IP`. */
@@ -222,7 +230,7 @@ export function createTestStorageDeps(db: TestDb): TestStorageDeps {
 export function createClient(db: TestDb, userId: string | null, options: ClientOptions = {}): TestClient {
   const { schema } = createSchema(db);
   const { limiter = createRateLimiter(), ip = TEST_IP, token } = options;
-  const authHost = options.authHost ?? fixedAuthHost(options.auth ?? createTestAuth(db).auth);
+  const auth = options.auth ?? createTestAuth(db).auth;
   const backend = options.backend ?? createMemoryBackend();
   const secrets = options.secrets ?? createTestSecrets();
   const storage = options.storage ?? createStorageRegistry({ db, secrets, factory: backend.factory });
@@ -231,9 +239,7 @@ export function createClient(db: TestDb, userId: string | null, options: ClientO
     const headers = new Headers(token === undefined ? {} : { authorization: `Bearer ${token}` });
     const contextValue: Context = {
       db,
-      // Per run, as the handler does per request: a pairing may have rebuilt it since the last one.
-      auth: authHost.current(),
-      authHost,
+      auth,
       limiter,
       ip,
       userId,

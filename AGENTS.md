@@ -48,7 +48,7 @@ As Engrafo, minus OCR, pgvector and the embedding model.
 | UI | Tailwind CSS v4, cubeui (shadcn registry), TanStack Form |
 | API | graphql-yoga 5 on Express 5, drizzle-graphql generated schema + SDL extensions |
 | Database | Drizzle `1.0.0-rc.5` + PostgreSQL (`postgres-js`); PGlite in tests only |
-| Auth | better-auth (magic link, OIDC pairing, api-key plugin), `@cubicecho/graphql-better-auth` |
+| Auth | better-auth (magic link, api-key plugin), `@better-auth/sso` with `@cubicecho/better-auth-oidc-pairing` (OIDC providers paired from a setup URL) |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage` |
 | MCP | `@modelcontextprotocol/sdk`, stateless Streamable HTTP, hand-written tools |
 | Testing | Vitest (node on PGlite, dom), Storybook + Playwright |
@@ -85,10 +85,10 @@ s3-artifacts-mcp/
 │   └── src/
 │       ├── index.ts         # Boot only: preflight, wait for Postgres, migrate, createApp, listen, stop on a signal
 │       ├── core/            # config, defaults, wire, errors, postgres-errors, validation, context, preflight, limiter, preload-env, secrets
-│       ├── http/            # app (createApp), health, shutdown, static, sso (the two OIDC legs), content (/api routes); mounts mcp/
+│       ├── http/            # app (createApp), health, shutdown, static, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
 │       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
-│       ├── auth/            # better-auth (with the owner gate), auth-host, admin, rate-limit, resolvers
-│       ├── sso/             # Pairing an OIDC provider from a setup URL: settings, pairing (RFC 7591/7592), resolvers
+│       ├── auth/            # better-auth (with the owner gate), owner, admin, rate-limit, resolvers
+│       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin) and the boot move from oidc_settings (migrate)
 │       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys
 │       ├── buckets/         # presets, input (validation, slugs), test (the connection probe), sdl, resolvers
 │       ├── storage/         # storage (the Storage interface), s3 (one bucket), registry (all of them)
@@ -101,7 +101,7 @@ s3-artifacts-mcp/
 ├── db/
 │   ├── drizzle/             # Generated migrations (committed)
 │   └── src/
-│       ├── models/          # auth (better-auth's tables), users, oidc-settings, buckets, documents, share-links, app-settings, tags, document-tags
+│       ├── models/          # auth (better-auth's tables), users, sso-providers, oidc-settings (read only by the boot move), buckets, documents, share-links, app-settings, tags, document-tags
 │       ├── schema.ts        # Every model
 │       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
 │       ├── defaults.ts      # DATABASE_DEFAULTS, APP_SETTINGS_DEFAULTS (the columns' defaults)
@@ -119,7 +119,7 @@ s3-artifacts-mcp/
 ## Commands
 
 ```bash
-npm run dev              # server (3005) + Vite dev server (3001, proxies /graphql and the OIDC routes)
+npm run dev              # server (3005) + Vite dev server (3001, proxies /graphql, /api (the OIDC routes too) and /mcp)
 npm run db:up            # Postgres on ${DEV_BIND:-127.0.0.1}:5437, RustFS on 9010 (console 9011), dev bucket `artifacts`
 npm run db:down          # stop them
 npm run db:generate      # new migration from a schema change
@@ -191,8 +191,8 @@ The rules are in `cubicecho_backend` → `schema.md`. What is particular here:
 - **Ids are `UUID`, not `ID`.** It is the generated scalar, and hand-written SDL
   must declare it too, or a variable will not typecheck against it.
 - **Tables kept out of the schema** are excluded in `build-schema.ts`:
-  better-auth's (`sessions`, `accounts`, `verifications`, `apikeys`) and
-  `oidc_settings`, which holds client secrets. A table with a secret column
+  better-auth's (`sessions`, `accounts`, `verifications`, `apikeys`),
+  `sso_providers` and `oidc_settings`, which hold client secrets. A table with a secret column
   excludes that column: `buckets.secret_access_key_enc` and `share_links.url_enc`.
   Mutations that return such a row build it with drizzle-graphql's
   `resolveSelection`, so the column cannot leak through a hand-written path.
@@ -239,20 +239,44 @@ there is no mail provider.
 in-memory store, so a restart signs nobody out. Don't add a memory store back,
 for speed or for tests: tests run on PGlite.
 
-**OIDC comes only from pairing in the UI.** There are no `OIDC_*` env vars and
-no `effectiveOidc` override. A setup URL (`<issuer>#setup=<token>&name=<name>`)
-is pasted on the login page while there are no users, or in Settings → Auth
-by the owner after that. `sso/pairing.ts` registers the app by Dynamic Client
-Registration (RFC 7591) and keeps the client in `oidc_settings`. Unpairing
-deletes it at the provider (RFC 7592) and forgets the row even when the provider
-is unreachable. The setup token is never logged or stored. The callback ends in
-a one-time token (`/auth/sso?token=…`), not a cookie. Details are in
-`cubicecho_backend` → `sso.md`.
+**OIDC comes only from pairing in the UI.** There are no `OIDC_*` env vars (the
+plugin's `pinned` option is not passed). A setup URL
+(`<issuer>#setup=<token>&name=<name>`) is pasted on the login page while there
+are no users, or in Settings → Auth by the owner after that. The work is
+`@cubicecho/better-auth-oidc-pairing`'s, on top of `@better-auth/sso`
+(`oidcPairingPlugins` in `auth/better-auth.ts`): it registers the app by Dynamic
+Client Registration (RFC 7591), keeps the provider as an `sso_providers` row,
+deletes the client at the provider on unpair (RFC 7592) and forgets the row
+even when the provider is unreachable. The setup token is never logged or
+stored. Rules that are easy to break:
 
-**Never hold an `Auth` from boot.** better-auth fixes its plugins when it is
-created, so a pairing builds a new instance: `AuthHost` (`auth/auth-host.ts`)
-holds the current one and `rebuild()` replaces it. The context takes
-`authHost.current()` per request, and the SSO routes ask the host each time.
+- **The instance is built once, at boot, and never rebuilt.** A pairing is a row,
+  which the plugin reads per sign-in, and it trusts the provider's origins (a LAN
+  provider is a private host to better-auth) as the row comes and goes. `index.ts`
+  awaits `auth.$context`, because the plugin reads the table as it starts.
+- **Who may pair is `mayChangeSignIn` (`auth/owner.ts`)**, which the plugin asks with
+  the session it reads from the request's headers. So a hand-written resolver hands
+  `auth.api` the caller's headers, and tests send a real session
+  (`createSessionToken`), not only a `userId`.
+- **Anything that builds a URL gets `forwardedHeaders(ctx.origin, …)`** (`http/forwarded.ts`):
+  pairing, which registers the redirect URI, and the two browser legs in `http/sso.ts`.
+  With no `APP_URL` the base URL is per request, from those headers. Yoga's headers are
+  not the global `Headers` class, so nothing checks `instanceof Headers`.
+- **The app's GraphQL is unchanged**: `ssoSetup`, `pairSso`, `unpairSso`, `authConfig.sso`
+  and `verifyOneTimeToken` (now the plugin's `verifyOidcSignIn`) over `auth.api`. The plugin
+  keeps several providers; the app pairs one, so `pairSso` over a pairing is `CONFLICT`.
+- **The sign-in starts at `/api/auth/oidc-pairing/sign-in/<id>`** and comes back to
+  `/api/auth/sso/callback/<id>`, the redirect URI each pairing registers. It ends on
+  `/auth/sso?token=…` with a one-time token, never a session cookie.
+- **A provider that sends no `name`** gets the address's local part, in the
+  `user.create.before` hook, as a sign-in by link does.
+- **`oidc_settings` is read only by the boot move** (`sso/migrate.ts`): a pairing kept
+  the old way moves its client to the new callback at the provider (RFC 7592, on the
+  origin it was paired on) and becomes a provider row. A provider that refuses leaves
+  the instance to pair again; one that can't be reached keeps the row for the next
+  start. The table is dropped in a later release.
+
+Details are in `cubicecho_backend` → `sso.md` and the plugin's README.
 
 **API keys are minted only by a session.** They are better-auth's api-key
 plugin, prefix `s3a_`, minted with `rateLimitEnabled: false` (the plugin's

@@ -3,7 +3,7 @@
 
 import { createRequire } from 'node:module';
 import { DATABASE_DEFAULTS } from '@cubicecho/s3-artifacts-mcp-db/defaults';
-import { AUTH_DEFAULTS, type AuthSettings, HTTP_DEFAULTS } from './defaults.ts';
+import { AUTH_DEFAULTS, HTTP_DEFAULTS } from './defaults.ts';
 
 /** Signs sessions when `BETTER_AUTH_SECRET` is unset. Preflight refuses it in production. */
 export const DEV_SECRET = 'dev-secret-change-in-production-0123456789';
@@ -178,32 +178,6 @@ export function magicLinkRequired(): boolean {
  */
 export function magicLinkExposed(): boolean {
   return isProduction() === false || envSwitch(process.env.EXPOSE_MAGIC_LINK, AUTH_DEFAULTS.exposeMagicLink);
-}
-
-/** The id the OIDC provider is registered under in better-auth, and so the last part of its callback path. */
-export const OIDC_PROVIDER_ID = 'oidc';
-
-/** An OpenID Connect provider to sign in with (heautou, Keycloak, Authentik, …), as a pairing saved it. */
-export interface OidcConfig {
-  /** The issuer URL, no trailing slash. Its discovery document is `/.well-known/openid-configuration` under it. */
-  issuer: string;
-  clientId: string;
-  /** Unset for a public client, which proves itself with PKCE alone. */
-  clientSecret: string | undefined;
-  /** How a confidential client sends its secret. The provider must expect the same. */
-  clientAuth: AuthSettings['oidcClientAuth'];
-  /** What the login page's button calls the provider. */
-  name: string;
-}
-
-/**
- * Names the address to register with the OIDC provider as this client's redirect URI.
- *
- * @param [origin] - Where the instance is reached. A request passes the origin it came in on.
- * @returns better-auth's callback for the provider, under that origin.
- */
-export function oidcRedirectUri(origin: string = appUrl()): string {
-  return `${origin}/api/auth/callback/${OIDC_PROVIDER_ID}`;
 }
 
 /**

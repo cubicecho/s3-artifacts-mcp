@@ -61,8 +61,6 @@ export interface AuthSettings {
   oneTimeTokenTtlMinutes: number;
   /** What the login page's OIDC button calls the provider when the setup URL names none. */
   oidcName: string;
-  /** How a confidential OIDC client sends its secret, unless the provider registered another. */
-  oidcClientAuth: 'client_secret_basic' | 'client_secret_post';
   /** How long pairing waits on the provider before calling it unreachable. */
   oidcPairingTimeoutMs: number;
 }
@@ -75,8 +73,6 @@ export const AUTH_DEFAULTS: Readonly<AuthSettings> = Object.freeze({
   exposeMagicLink: false,
   oneTimeTokenTtlMinutes: 3,
   oidcName: 'SSO',
-  // heautou's default, and the one the OIDC spec names as the default.
-  oidcClientAuth: 'client_secret_basic',
   oidcPairingTimeoutMs: 10_000,
 });
 

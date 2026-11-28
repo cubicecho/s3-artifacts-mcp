@@ -27,7 +27,6 @@ export default defineConfig({
     ...LISTEN,
     proxy: {
       '/graphql': SERVER_URL,
-      '/sso': SERVER_URL,
       '/api': SERVER_URL,
       '/mcp': SERVER_URL,
     },
