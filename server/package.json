@@ -15,6 +15,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1156.0",
     "@better-auth/api-key": "^1.7.28",
     "@better-auth/sso": "^1.7.28",
+    "@cubicecho/better-auth-oidc-pairing": "^1.0.0",
     "@cubicecho/s3-artifacts-mcp-db": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@vantreeseba/drizzle-graphql": "^16.0.0",
