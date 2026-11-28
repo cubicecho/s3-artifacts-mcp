@@ -5,9 +5,8 @@ import { InputField, SelectField, useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { CodeBlock } from '@/components/ui/code';
-import { CopyButton } from '@/components/ui/copy-button';
 import { FormElement } from '@/components/ui/form-element';
+import { SecretReveal } from '@/components/ui/secret-reveal';
 import { messageOf } from '@/lib/error-message';
 
 const CreateApiKey = graphql(`
@@ -90,19 +89,12 @@ export function CreateApiKeyDialog({ onCreated, onClose }: CreateApiKeyDialogPro
         title="Your new API key"
         description="An MCP client with it can reach the buckets you open to MCP, and nothing else."
         contentSlot={
-          <div className="grid gap-4">
-            <Alert
-              variant="warning"
-              title="Copy it now"
-              description="Only its hash is kept, so it will not be shown again. A lost key is revoked and replaced."
-            />
-            <CodeBlock
-              title="API key"
-              content={key}
-              wrap
-              actionSlot={<CopyButton value={key} label="Copy API key" />}
-            />
-          </div>
+          <SecretReveal
+            value={key}
+            label="API key"
+            title="Copy it now"
+            description="Only its hash is kept, so it will not be shown again. A lost key is revoked and replaced."
+          />
         }
         footerActionsSlot={(close) => <Button content="Done" onClick={close} />}
       />

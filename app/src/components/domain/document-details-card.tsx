@@ -1,7 +1,6 @@
 import { Link } from 'react-router';
 import { CardLayout } from '@/components/card-layout';
 import { PropertyList, PropertyRow } from '@/components/property-list';
-import { CopyButton } from '@/components/ui/copy-button';
 import { formatAgo, formatBytes, formatCount, formatDateTime } from '@/lib/format';
 import { bucketDocumentsPath } from '@/lib/routes';
 
@@ -37,7 +36,7 @@ export function DocumentDetailsCard({ document }: DocumentDetailsCardProps) {
           contentSlot={
             <>
               <PropertyRow label="Filename" value={document.filename} valueClassName="break-all" />
-              <PropertyRow label="Type" value={document.contentType} valueClassName="font-mono text-xs" />
+              <PropertyRow label="Type" value={document.contentType} code />
               <PropertyRow label="Size" value={formatBytes(document.size)} hint={formatCount(document.size, 'byte')} />
               <PropertyRow
                 label="Bucket"
@@ -53,14 +52,16 @@ export function DocumentDetailsCard({ document }: DocumentDetailsCardProps) {
               <PropertyRow
                 label="Object key"
                 value={document.objectKey}
-                valueClassName="font-mono text-xs break-all"
-                actionSlot={<CopyButton value={document.objectKey} label="Copy object key" />}
+                code
+                copyValue={document.objectKey}
+                copyLabel="Copy object key"
               />
               <PropertyRow
                 label="SHA-256"
                 value={document.sha256 ?? '—'}
-                valueClassName="font-mono text-xs break-all"
-                actionSlot={document.sha256 ? <CopyButton value={document.sha256} label="Copy SHA-256" /> : null}
+                code={document.sha256 !== null}
+                copyValue={document.sha256 ?? undefined}
+                copyLabel="Copy SHA-256"
               />
               <PropertyRow
                 label="Uploaded"
