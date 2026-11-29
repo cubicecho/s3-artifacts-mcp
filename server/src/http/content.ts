@@ -1,6 +1,6 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import type { Express, Request } from 'express';
-import type { AuthHost } from '../auth/auth-host.ts';
+import type { Auth } from '../auth/better-auth.ts';
 import { ErrorCode } from '../core/errors.ts';
 import type { SecretBox } from '../core/secrets.ts';
 import { HttpStatus } from '../core/wire.ts';
@@ -26,8 +26,8 @@ const API_PREFIX = '/api';
 /** What the content routes are built from. */
 export interface ContentRouteDeps {
   db: DB;
-  /** Hands out the current auth instance, which reads the session. */
-  authHost: AuthHost;
+  /** The auth instance, which reads the session. */
+  auth: Auth;
   storage: StorageRegistry;
   /** Checks the tokens in signed URLs. */
   secrets: SecretBox;
@@ -36,16 +36,16 @@ export interface ContentRouteDeps {
 /**
  * Reads who the request is signed in as, from its bearer token only.
  *
- * @param authHost - The current auth instance's host.
+ * @param auth - The auth instance.
  * @param req - The request.
  * @returns The user's id, or null when there is no header or the token is not a live session.
  */
-async function bearerUserId(authHost: AuthHost, req: Request): Promise<string | null> {
+async function bearerUserId(auth: Auth, req: Request): Promise<string | null> {
   const { authorization } = req.headers;
   if (authorization === undefined) {
     return null;
   }
-  const session = await authHost.current().api.getSession({ headers: new Headers({ authorization }) });
+  const session = await auth.api.getSession({ headers: new Headers({ authorization }) });
   return session?.user.id ?? null;
 }
 
@@ -59,12 +59,12 @@ const UNAUTHENTICATED = new RouteError(HttpStatus.Unauthorized, ErrorCode.Unauth
  * @param app - The Express app.
  * @param deps - The database, the auth host, the storage registry and the secret box.
  */
-export function mountContent(app: Express, { db, authHost, storage, secrets }: ContentRouteDeps): void {
+export function mountContent(app: Express, { db, auth, storage, secrets }: ContentRouteDeps): void {
   const upload = createUploadHandler({ db, storage });
   const download = createDownloadHandler({ db, storage, secrets });
 
   app.put(CONTENT_ROUTE, async (req, res) => {
-    const userId = await bearerUserId(authHost, req);
+    const userId = await bearerUserId(auth, req);
     if (userId === null) {
       sendRouteError(res, UNAUTHENTICATED, CLOSE_CONNECTION);
       return;
@@ -79,7 +79,7 @@ export function mountContent(app: Express, { db, authHost, storage, secrets }: C
       await download(req, res, { token });
       return;
     }
-    const userId = await bearerUserId(authHost, req);
+    const userId = await bearerUserId(auth, req);
     if (userId === null) {
       sendRouteError(res, UNAUTHENTICATED);
       return;

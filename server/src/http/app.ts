@@ -1,6 +1,6 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import express, { type Express } from 'express';
-import type { AuthHost } from '../auth/auth-host.ts';
+import type { Auth } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
 import { trustProxy } from '../core/config.ts';
 import type { SecretBox } from '../core/secrets.ts';
@@ -19,8 +19,8 @@ export const HEALTH_PATH = '/healthz';
 /** Everything the app is built from. Nothing is reached for globally, so a test hands in its own. */
 export interface AppDeps {
   db: DB;
-  /** Hands out the current auth instance. Pairing a provider rebuilds it while the server runs. */
-  authHost: AuthHost;
+  /** The better-auth instance. Pairing a provider changes its rows, never the instance. */
+  auth: Auth;
   limiter: RateLimiter;
   /** Every bucket's storage, built from the bucket rows. A test hands in one over in-memory storage. */
   storage: StorageRegistry;
@@ -35,7 +35,7 @@ export interface AppDeps {
 /**
  * Builds the Express app without starting it.
  *
- * @param deps - The database, the auth host, the sign-in limiter, the storage registry, the secret box, the
+ * @param deps - The database, the auth instance, the sign-in limiter, the storage registry, the secret box, the
  *   outbound fetch and where the client is.
  * @returns The app, which the caller listens on. Nothing is opened or scheduled here.
  */
@@ -54,9 +54,8 @@ export function createApp({ staticDir, fetch: fetchUrl = fetch, ...deps }: AppDe
     const status = health.ok ? HttpStatus.Ok : HttpStatus.ServiceUnavailable;
     res.status(status).json(health);
   });
-  // Before the static handler too: its SPA fallback would answer both paths with the app.
-  // Always mounted, because a provider can be paired while the server runs.
-  mountSso(app, deps.authHost);
+  // Before the static handler and the /api 404 too: its SPA fallback would answer both paths with the app.
+  mountSso(app, deps.auth);
   // A document's bytes, in and out, and a JSON 404 for the rest of /api.
   mountContent(app, deps);
   // Each bucket's MCP endpoint, before the static handler as well.

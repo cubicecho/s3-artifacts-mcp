@@ -1,7 +1,7 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import express, { type Express, type Request, type Response } from 'express';
-import type { AuthHost } from '../auth/auth-host.ts';
+import type { Auth } from '../auth/better-auth.ts';
 import { API_KEY_PREFIX } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
 import { type Context, UNKNOWN_IP } from '../core/context.ts';
@@ -36,7 +36,7 @@ export function mcpPath(slug: string): string {
 /** What the MCP endpoint reads requests against. */
 export interface McpEndpointDeps {
   db: DB;
-  authHost: AuthHost;
+  auth: Auth;
   limiter: RateLimiter;
   storage: StorageRegistry;
   secrets: SecretBox;
@@ -70,12 +70,12 @@ function keyOf(req: Request): string | undefined {
 /**
  * Who a key belongs to.
  *
- * @param authHost - The current auth instance, which checks the key and records its use.
+ * @param auth - The auth instance, which checks the key and records its use.
  * @param key - The key as sent.
  * @returns The owner's id, or null for a key that is unknown, revoked or expired.
  */
-async function ownerOf(authHost: AuthHost, key: string): Promise<string | null> {
-  const { valid, key: verified } = await authHost.current().api.verifyApiKey({ body: { key } });
+async function ownerOf(auth: Auth, key: string): Promise<string | null> {
+  const { valid, key: verified } = await auth.api.verifyApiKey({ body: { key } });
   return valid && verified ? verified.referenceId : null;
 }
 
@@ -97,7 +97,7 @@ function refuse(res: Response, status: number, message: string): void {
  * @param deps - What a tool call's context is built from.
  */
 export function mountMcp(app: Express, deps: McpEndpointDeps): void {
-  const { db, authHost } = deps;
+  const { db, auth } = deps;
   const parseJson = express.json({ limit: HTTP_DEFAULTS.mcpBodyLimitBytes });
 
   // `all`, not `post`: clients also send GET (for a stream) and DELETE (to end a session), and the transport
@@ -120,7 +120,7 @@ export function mountMcp(app: Express, deps: McpEndpointDeps): void {
     },
     async (req, res) => {
       const key = keyOf(req);
-      const userId = key === undefined ? null : await ownerOf(authHost, key);
+      const userId = key === undefined ? null : await ownerOf(auth, key);
       if (userId === null) {
         refuse(res, HttpStatus.Unauthorized, UNAUTHORIZED_MESSAGE);
         return;
@@ -132,7 +132,6 @@ export function mountMcp(app: Express, deps: McpEndpointDeps): void {
       }
       const ctx: Context = {
         ...deps,
-        auth: authHost.current(),
         // Express's view of the client address, which honors `trust proxy`.
         ip: req.ip ?? UNKNOWN_IP,
         userId,

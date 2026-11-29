@@ -336,9 +336,26 @@ server:
 With a provider that supports Dynamic Client Registration, such as heautou,
 make a setup URL there and paste it into the app: on a new instance, the login
 page's **Set up sign-in** tab; after that, **Settings → Auth**. The login
-page shows "Sign in with …" at once, with no restart. Disconnecting removes the
-button and deletes the client at the provider. The owner can still sign in with
-a magic link.
+page shows "Sign in with …" at once, with no restart. Up to five providers can
+be paired side by side, one button each. Unpairing one removes its button and
+deletes its client at the provider. The owner can still sign in with a magic
+link.
+
+**The login page's setup tab is open for 15 minutes after the server starts,**
+and only while nobody owns the instance, so a stranger who finds an unclaimed
+instance later can't point its sign-in at a provider of their own. Once it has
+closed, the login page says so: restart the server to pair from there again, or
+sign in with the magic link from the server log and pair from **Settings →
+Auth**, where the owner can pair at any time.
+
+Every paired provider can sign in as any address it vouches for, so pair only
+providers you trust. A new account takes the provider's `name`, else its
+`preferred_username`, else the part of the address before the `@`.
+
+The provider's id token is checked whenever it sends one. A provider that sends
+none is still accepted: the account is read from its userinfo endpoint, over
+the back channel, with the app's client credentials. `@better-auth/sso` has no
+option to refuse that.
 
 There is no way to configure OIDC from the environment. Pairing is the only
 path.
@@ -346,7 +363,7 @@ path.
 ### Recovering the owner
 
 There is no UI for this, on purpose. If you no longer know the owner's address,
-or the paired provider is gone, change the address in the database and sign in
+or the paired providers are gone, change the address in the database and sign in
 with a magic link to the new one. With the quickstart:
 
 ```bash
@@ -356,7 +373,7 @@ docker exec -it s3-artifacts-mcp-postgres psql -U s3am -d s3am
 ```sql
 SELECT id, email FROM users;                      -- there is one row
 UPDATE users SET email = 'you@example.com';
-DELETE FROM oidc_settings;                        -- only if the provider is gone; restart after
+DELETE FROM sso_providers;                        -- only if the providers are gone
 ```
 
 Elsewhere, run the same with `psql "$DATABASE_URL"`. Then sign in as

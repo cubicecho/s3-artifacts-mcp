@@ -5,5 +5,6 @@ export * from './models/document-tags.ts';
 export * from './models/documents.ts';
 export * from './models/oidc-settings.ts';
 export * from './models/share-links.ts';
+export * from './models/sso-providers.ts';
 export * from './models/tags.ts';
 export * from './models/users.ts';

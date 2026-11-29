@@ -1,21 +1,26 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { apiKey } from '@better-auth/api-key';
+import { oidcPairingPlugins } from '@cubicecho/better-auth-oidc-pairing';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
-import { accounts, apikeys, sessions, users, verifications } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { accounts, apikeys, sessions, ssoProviders, users, verifications } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { bearer, genericOAuth, magicLink, oneTimeToken } from 'better-auth/plugins';
+import { bearer, magicLink } from 'better-auth/plugins';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
-import { appUrl, authSecret, configuredAppUrl, OIDC_PROVIDER_ID, type OidcConfig } from '../core/config.ts';
+import { appUrl, authSecret, configuredAppUrl } from '../core/config.ts';
 import { API_KEY_DEFAULTS, AUTH_DEFAULTS } from '../core/defaults.ts';
 import { SECONDS_PER_MINUTE } from '../core/wire.ts';
-import { refuseSecondUser } from './owner.ts';
+import { mayChangeSignIn, openSetupWindow, refuseSecondUser } from './owner.ts';
 
 // Sessions, magic links and OIDC sign-in, through better-auth. The GraphQL
 // mutations in resolvers.ts call `auth.api` directly, and the bearer plugin is
 // what lets a request carry its session as `Authorization: Bearer <token>`.
 // The one exception is OIDC, whose two browser redirects http/sso.ts serves
 // over HTTP, because a browser has to be sent somewhere.
+//
+// OIDC providers are @better-auth/sso rows, paired from a setup URL by
+// @cubicecho/better-auth-oidc-pairing, so a pairing signs in at once: the
+// instance is built once, at boot, and never rebuilt.
 
 /** What delivering one magic link is given. */
 export interface MagicLink {
@@ -40,11 +45,12 @@ export interface AuthOptions {
    */
   sendMagicLink?: (link: MagicLink) => Promise<void>;
   /**
-   * The OIDC provider to sign in with, or null for none. `AuthHost` passes the paired one.
+   * When the server started, which opens the setup window (auth/owner.ts). `index.ts` passes the time it
+   * captured at boot; a test passes one long ago to play an instance whose window has closed.
    *
-   * @defaultValue null
+   * @defaultValue now
    */
-  oidc?: OidcConfig | null;
+  startedAt?: Date;
 }
 
 /** Where `requestMagicLink` waits for the link its own call produced. */
@@ -58,6 +64,19 @@ interface LinkCapture {
 // link, so the request that asked for one reads it back out of its own async
 // context. A request never sees another's.
 const linkCapture = new AsyncLocalStorage<LinkCapture>();
+
+/** Where `@better-auth/sso`'s routes are, under better-auth's base path: its callback is one. */
+const SSO_ROUTE_PREFIX = '/sso/';
+
+/**
+ * Whether an account is being made by an OIDC sign-in.
+ *
+ * @param context - The endpoint better-auth passes a database hook, or null outside one.
+ * @returns True for `@better-auth/sso`'s callback, whose names the pairing plugin fills in.
+ */
+function isSsoSignIn(context: { path?: string } | null | undefined): boolean {
+  return context?.path?.startsWith(SSO_ROUTE_PREFIX) ?? false;
+}
 
 /** What every API key starts with, so one pasted somewhere it should not be is recognisable. */
 export const API_KEY_PREFIX = 's3a_';
@@ -84,16 +103,24 @@ async function logMagicLink(link: MagicLink): Promise<void> {
  */
 export function createAuth(
   db: DB,
-  { secret = authSecret(), sendMagicLink = logMagicLink, oidc = null }: AuthOptions = {},
+  { secret = authSecret(), sendMagicLink = logMagicLink, startedAt = new Date() }: AuthOptions = {},
 ) {
   const configuredUrl = configuredAppUrl();
   const dynamicBaseUrl = configuredUrl === null;
+  const setupWindow = openSetupWindow(startedAt);
 
-  return betterAuth({
+  const auth = betterAuth({
     // The rc drizzle instance is keyed by relations, so the adapter can't discover tables itself.
     database: drizzleAdapter(db, {
       provider: 'pg',
-      schema: { user: users, session: sessions, account: accounts, verification: verifications, apikey: apikeys },
+      schema: {
+        user: users,
+        session: sessions,
+        account: accounts,
+        verification: verifications,
+        apikey: apikeys,
+        ssoProvider: ssoProviders,
+      },
     }),
     secret,
     // With no APP_URL, better-auth takes its base URL from each request, so the
@@ -105,9 +132,10 @@ export function createAuth(
     advanced: {
       // Every id column is a uuid, and existing users keep theirs.
       database: { generateId: 'uuid' },
-      // Only http/sso.ts's calls depend on the base URL, and it writes these two
-      // headers itself from what Express resolved under `trust proxy`, after
-      // dropping whatever the client sent.
+      // Only the calls that build a URL depend on the base URL: the two redirects in
+      // http/sso.ts, and pairing (sso/resolvers.ts), which registers the redirect URI.
+      // Both write these two headers themselves from the origin Express resolved under
+      // `trust proxy` (http/forwarded.ts), after dropping whatever the client sent.
       trustedProxyHeaders: dynamicBaseUrl,
       // Secure cookies only for an https APP_URL. Left to itself, better-auth
       // makes them Secure whenever NODE_ENV is production and the base URL is
@@ -116,15 +144,23 @@ export function createAuth(
       // The only cookie that matters here is that one; sessions are bearer tokens.
       useSecureCookies: configuredUrl?.startsWith('https://') ?? false,
     },
-    // Sessions stay in the `sessions` table: no secondaryStorage, so a restart or
-    // a pairing's rebuild signs nobody out.
+    // Sessions stay in the `sessions` table: no secondaryStorage, so a restart signs nobody out.
     // Every way an account is made (a link, SECURE_LOCAL_NET, OIDC) goes through
     // better-auth's adapter, so this is the one place a second account is refused.
     databaseHooks: {
       user: {
         create: {
-          before: async () => {
+          before: async (user, context) => {
             await refuseSecondUser(db);
+            // An OIDC sign-in's blank name is the pairing plugin's to fill in, just after the
+            // account is made: `name`, else `preferred_username`, else the address's local part.
+            // Filled here first, the provider's username would be lost.
+            if (isSsoSignIn(context)) {
+              return { data: user };
+            }
+            // A sign-in by link asks for no name, so the account takes the address's local part.
+            const hasName = typeof user.name === 'string' && user.name.trim() !== '';
+            return hasName ? { data: user } : { data: { ...user, name: user.email.split('@')[0] ?? '' } };
           },
           after: async (user) => {
             await ensureAppSettings(db, user.id);
@@ -132,11 +168,6 @@ export function createAuth(
         },
       },
     },
-    // An address the OIDC provider vouches for (email_verified) signs in to the
-    // account that has it, even one whose address this instance never checked itself,
-    // as when it was made with SECURE_LOCAL_NET on. The provider is the
-    // operator's own, so its word on an address is good.
-    ...(oidc ? { account: { accountLinking: { requireLocalEmailVerified: false } } } : {}),
     // Where an OIDC callback goes when it cannot tell where the sign-in came
     // from (no state, or state that cannot be read): the login page, which says
     // so, rather than better-auth's own error page.
@@ -144,17 +175,24 @@ export function createAuth(
     plugins: [
       // bearer: mutations return the raw token, and clients send it back as `Authorization: Bearer`.
       bearer(),
-      // How an OIDC sign-in reaches the app: the callback mints one of these for
-      // the session it opened, and the app's /auth/sso page spends it over
-      // GraphQL, as /auth/verify spends a magic-link token. Only the server mints
-      // them, and the session itself never rides in a URL or a cookie.
-      oneTimeToken({
-        expiresIn: AUTH_DEFAULTS.oneTimeTokenTtlMinutes,
-        storeToken: 'hashed',
-        disableClientRequest: true,
-        disableSetSessionCookie: true,
+      // OIDC providers, paired from a setup URL in the app. A sign-in ends on /auth/sso
+      // with a one-time token, which the app spends over GraphQL (verifyOneTimeToken)
+      // as /auth/verify spends a magic-link token, so the session never rides in a URL
+      // or a cookie. An address a provider vouches for signs in to the account that
+      // has it, even one this instance never checked itself (the plugin's default).
+      ...oidcPairingPlugins({
+        clientName: 's3-artifacts-mcp',
+        canPair: ({ userId }) => mayChangeSignIn(db, userId, setupWindow),
+        // Paths, taken on the address the browser came in on when there is no APP_URL.
+        signedInURL: '/auth/sso',
+        errorURL: '/login',
+        settings: {
+          handOffTokenTtlMinutes: AUTH_DEFAULTS.oneTimeTokenTtlMinutes,
+          providerTimeoutMs: AUTH_DEFAULTS.oidcPairingTimeoutMs,
+          providerName: AUTH_DEFAULTS.oidcName,
+          maxPairedProviders: AUTH_DEFAULTS.oidcMaxProviders,
+        },
       }),
-      ...(oidc ? [oidcPlugin(oidc)] : []),
       magicLink({
         // better-auth takes seconds.
         expiresIn: AUTH_DEFAULTS.magicLinkTtlMinutes * SECONDS_PER_MINUTE,
@@ -178,51 +216,13 @@ export function createAuth(
       }),
     ],
   });
+  // The window travels with the instance whose `canPair` it decides, so what the login page is told
+  // about it (sso/resolvers.ts) can never be another window than the one pairing is checked against.
+  return Object.assign(auth, { setupWindow });
 }
 
-/** The better-auth instance as `createAuth` configures it, plugins included. */
+/** The better-auth instance as `createAuth` configures it, plugins included, and its setup window. */
 export type Auth = ReturnType<typeof createAuth>;
-
-/**
- * The OIDC provider, through better-auth's generic OAuth plugin.
- *
- * @param oidc - The provider.
- * @returns The plugin.
- *
- * @remarks
- * Endpoints, keys and issuer come from the discovery document, the id token is checked against
- * them, and better-auth's own sign-in and callback endpoints run the flow (state, PKCE, nonce).
- */
-function oidcPlugin(oidc: OidcConfig) {
-  return genericOAuth({
-    config: [
-      {
-        providerId: OIDC_PROVIDER_ID,
-        name: oidc.name,
-        discoveryUrl: `${oidc.issuer}/.well-known/openid-configuration`,
-        requireIdTokenVerification: true,
-        clientId: oidc.clientId,
-        clientSecret: oidc.clientSecret,
-        tokenEndpointAuth: { method: oidc.clientSecret ? oidc.clientAuth : 'none' },
-        pkce: true,
-        scopes: ['openid', 'profile', 'email'],
-        // A provider may release only a username, or no name at all. Fall back
-        // the way a sign-in by link names an account: the address's local part.
-        mapProfileToUser: (profile) => ({
-          name:
-            stringClaim(profile.name) ??
-            stringClaim(profile.preferred_username) ??
-            stringClaim(profile.email)?.split('@')[0] ??
-            '',
-        }),
-      },
-    ],
-  });
-}
-
-function stringClaim(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
-}
 
 /**
  * Sends a magic link and returns it.

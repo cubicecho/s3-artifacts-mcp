@@ -6,7 +6,6 @@ import { ListMultipartUploadsCommand, S3Client } from '@aws-sdk/client-s3';
 import { DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fixedAuthHost } from '../../auth/auth-host.ts';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { runBucketTest } from '../../buckets/test.ts';
 import type { Context } from '../../core/context.ts';
@@ -235,7 +234,7 @@ describe.skipIf(isConfigured === false)(
         });
         const app = createApp({
           db,
-          authHost: fixedAuthHost(auth),
+          auth: auth,
           limiter: createRateLimiter(),
           storage: registry,
           secrets,

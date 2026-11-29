@@ -7,10 +7,9 @@ import { getTableName, is, sql, Table } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { type ExecutionResult, graphql } from 'graphql';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
-import { type AuthHost, fixedAuthHost } from '../auth/auth-host.ts';
 import { type Auth, createAuth, type MagicLink } from '../auth/better-auth.ts';
 import { createRateLimiter, type RateLimiter } from '../auth/rate-limit.ts';
-import { appUrl, type OidcConfig } from '../core/config.ts';
+import { appUrl } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { createSecretBox, type SecretBox, SecretPurpose } from '../core/secrets.ts';
 import { createSchema } from '../graphql/build-schema.ts';
@@ -77,17 +76,28 @@ export interface TestAuth {
   links: MagicLink[];
 }
 
+/** What a test may change about its auth instance. */
+export interface TestAuthOptions {
+  /**
+   * When the server started, which opens the setup window. Pass one long enough ago to play an instance
+   * whose window has closed.
+   *
+   * @defaultValue now
+   */
+  startedAt?: Date;
+}
+
 /**
  * better-auth over the test db, with magic links captured instead of logged.
  *
  * @param db - The test database.
- * @param [oidc] - An OIDC provider to sign in with. None by default, whatever the environment says.
+ * @param [options] - What to change.
  */
-export function createTestAuth(db: TestDb, oidc: OidcConfig | null = null): TestAuth {
+export function createTestAuth(db: TestDb, { startedAt }: TestAuthOptions = {}): TestAuth {
   const links: MagicLink[] = [];
   const auth = createAuth(db, {
     secret: TEST_SECRET,
-    oidc,
+    startedAt,
     sendMagicLink: async (link) => {
       links.push(link);
     },
@@ -165,8 +175,6 @@ export interface TestClient {
 export interface ClientOptions {
   /** Pass one to share sessions and captured magic links across clients. Defaults to a fresh `createTestAuth(db).auth`. */
   auth?: Auth;
-  /** Pass one to see pairing rebuild it. Defaults to a host that always hands out `auth`. */
-  authHost?: AuthHost;
   /** Pass a small one to reach the budget. Defaults to `createRateLimiter()`. */
   limiter?: RateLimiter;
   /** Client address the limiter keys on. Defaults to `TEST_IP`. */
@@ -222,7 +230,7 @@ export function createTestStorageDeps(db: TestDb): TestStorageDeps {
 export function createClient(db: TestDb, userId: string | null, options: ClientOptions = {}): TestClient {
   const { schema } = createSchema(db);
   const { limiter = createRateLimiter(), ip = TEST_IP, token } = options;
-  const authHost = options.authHost ?? fixedAuthHost(options.auth ?? createTestAuth(db).auth);
+  const auth = options.auth ?? createTestAuth(db).auth;
   const backend = options.backend ?? createMemoryBackend();
   const secrets = options.secrets ?? createTestSecrets();
   const storage = options.storage ?? createStorageRegistry({ db, secrets, factory: backend.factory });
@@ -231,9 +239,7 @@ export function createClient(db: TestDb, userId: string | null, options: ClientO
     const headers = new Headers(token === undefined ? {} : { authorization: `Bearer ${token}` });
     const contextValue: Context = {
       db,
-      // Per run, as the handler does per request: a pairing may have rebuilt it since the last one.
-      auth: authHost.current(),
-      authHost,
+      auth,
       limiter,
       ip,
       userId,
