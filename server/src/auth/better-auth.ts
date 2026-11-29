@@ -58,6 +58,19 @@ interface LinkCapture {
 // context. A request never sees another's.
 const linkCapture = new AsyncLocalStorage<LinkCapture>();
 
+/** Where `@better-auth/sso`'s routes are, under better-auth's base path: its callback is one. */
+const SSO_ROUTE_PREFIX = '/sso/';
+
+/**
+ * Whether an account is being made by an OIDC sign-in.
+ *
+ * @param context - The endpoint better-auth passes a database hook, or null outside one.
+ * @returns True for `@better-auth/sso`'s callback, whose names the pairing plugin fills in.
+ */
+function isSsoSignIn(context: { path?: string } | null | undefined): boolean {
+  return context?.path?.startsWith(SSO_ROUTE_PREFIX) ?? false;
+}
+
 /** What every API key starts with, so one pasted somewhere it should not be is recognisable. */
 export const API_KEY_PREFIX = 's3a_';
 
@@ -126,10 +139,15 @@ export function createAuth(db: DB, { secret = authSecret(), sendMagicLink = logM
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, context) => {
             await refuseSecondUser(db);
-            // A provider may release no name at all (@better-auth/sso reads only the `name`
-            // claim). Name the account the way a sign-in by link does: the address's local part.
+            // An OIDC sign-in's blank name is the pairing plugin's to fill in, just after the
+            // account is made: `name`, else `preferred_username`, else the address's local part.
+            // Filled here first, the provider's username would be lost.
+            if (isSsoSignIn(context)) {
+              return { data: user };
+            }
+            // A sign-in by link asks for no name, so the account takes the address's local part.
             const hasName = typeof user.name === 'string' && user.name.trim() !== '';
             return hasName ? { data: user } : { data: { ...user, name: user.email.split('@')[0] ?? '' } };
           },

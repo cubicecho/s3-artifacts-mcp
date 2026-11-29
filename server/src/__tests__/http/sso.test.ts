@@ -185,9 +185,17 @@ describe('OIDC sign-in', () => {
     expect((result.data as Verified).verifyOneTimeToken.user.id).toBe(existing);
   });
 
-  it("names a new account from the address's local part when the provider sends no name", async () => {
+  it('names a new account from preferred_username when the provider sends no name', async () => {
     await pair();
     provider.profile = { sub: 'u2', email: 'bob@example.com', preferred_username: 'bobby' };
+    const { location } = await signIn();
+    const result = await verify(location.searchParams.get('token') ?? '');
+    expect((result.data as Verified).verifyOneTimeToken.user.name).toBe('bobby');
+  });
+
+  it("names a new account from the address's local part when the provider sends no name or username", async () => {
+    await pair();
+    provider.profile = { sub: 'u2', email: 'bob@example.com' };
     const { location } = await signIn();
     const result = await verify(location.searchParams.get('token') ?? '');
     expect((result.data as Verified).verifyOneTimeToken.user.name).toBe('bob');

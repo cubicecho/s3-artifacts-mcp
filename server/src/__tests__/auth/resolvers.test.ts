@@ -127,6 +127,13 @@ describe('verifyMagicLink', () => {
     expect(await sessionUserId(testAuth.auth, verifyMagicLink.token)).toBe(verifyMagicLink.user.id);
   });
 
+  it("names the new account after the address's local part", async () => {
+    const token = await magicToken('grace.hopper@example.com');
+    const { verifyMagicLink } = await anonymous.expectOk(VERIFY, { token });
+    const { me } = await createClient(db, verifyMagicLink.user.id).expectOk('{ me { name } }');
+    expect(me.name).toBe('grace.hopper');
+  });
+
   it('signs an existing user in again rather than making a second one', async () => {
     const first = await anonymous.expectOk(VERIFY, { token: await magicToken('again@example.com') });
 
