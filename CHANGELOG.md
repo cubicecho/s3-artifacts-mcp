@@ -1,3 +1,15 @@
+# [1.6.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v1.5.0...v1.6.0) (2026-11-29)
+
+### Bug Fixes
+
+* **auth:** name OIDC accounts from preferred_username again ([9934129](https://github.com/cubicecho/s3-artifacts-mcp/commit/9934129fbaa19217e622e78eb2bdf0598625f0a3))
+
+### Features
+
+* **db:** an sso_providers table for paired OIDC providers ([82bdfde](https://github.com/cubicecho/s3-artifacts-mcp/commit/82bdfde9e5d5984de0cfa18f52675d827e077cfb))
+* pair several OIDC providers, and only in a setup window on a new instance ([243773d](https://github.com/cubicecho/s3-artifacts-mcp/commit/243773d77bd5de2eaace5c0c2f40cfebac7acfe9))
+* sign in through providers kept by the OIDC pairing plugin ([a00f77e](https://github.com/cubicecho/s3-artifacts-mcp/commit/a00f77e805308e5b28297b74aa849f6c8032d215))
+
 # [1.5.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v1.4.0...v1.5.0) (2026-11-20)
 
 ### Bug Fixes
