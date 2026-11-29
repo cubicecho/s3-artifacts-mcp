@@ -73,7 +73,7 @@ s3-artifacts-mcp/
 │       │   ├── *.tsx        # cubeui shells (PageLayout, CardLayout, SidebarLayout, LoadState, …)
 │       │   ├── layouts/     # app-layout (the sidebar shell around every signed-in page), require-auth
 │       │   └── domain/      # bucket-tree, bucket-sidebar, upload-panel, upload-dialog, document-preview-card, document-details-card,
-│       │                    #   rename-document-dialog, bucket-settings, bucket-form-dialog, bucket-secret-dialog, bucket-test-report, sso-pairing, api-key-settings,
+│       │                    #   rename-document-dialog, bucket-settings, bucket-form-dialog, bucket-secret-dialog, bucket-test-report, sso-pairing (the providers card and the paste form), api-key-settings,
 │       │                    #   document-share-links, share-link-dialog, share-link-list, share-link-settings, link-expiry-field, general-settings, mcp-settings,
 │       │                    #   document-table, document-filter-bar, document-tags-card, tag-chip, tag-picker, tag-form-dialog, bulk-tag-dialog,
 │       │                    #   and the stories' mock servers (*-fixtures.ts)
@@ -240,10 +240,12 @@ in-memory store, so a restart signs nobody out. Don't add a memory store back,
 for speed or for tests: tests run on PGlite.
 
 **OIDC comes only from pairing in the UI.** There are no `OIDC_*` env vars (the
-plugin's `pinned` option is not passed). A setup URL
+plugin's `pinned` option is not passed, so the plugin leaves an `env` row alone, and
+one written by another build is listed as `ENV` and cannot be unpaired here). A setup URL
 (`<issuer>#setup=<token>&name=<name>`) is pasted on the login page while there
-are no users, or in Settings → Auth by the owner after that. The work is
-`@cubicecho/better-auth-oidc-pairing`'s, on top of `@better-auth/sso`
+is no owner and the setup window is open, or in Settings → Auth by the owner at any
+time. The work is
+`@cubicecho/better-auth-oidc-pairing`'s (1.1), on top of `@better-auth/sso`
 (`oidcPairingPlugins` in `auth/better-auth.ts`): it registers the app by Dynamic
 Client Registration (RFC 7591), keeps the provider as an `sso_providers` row,
 deletes the client at the provider on unpair (RFC 7592) and forgets the row
@@ -252,24 +254,53 @@ stored. Rules that are easy to break:
 
 - **The instance is built once, at boot, and never rebuilt.** A pairing is a row,
   which the plugin reads per sign-in, and it trusts the provider's origins (a LAN
-  provider is a private host to better-auth) as the row comes and goes. `index.ts`
-  awaits `auth.$context`, because the plugin reads the table as it starts.
+  provider is a private host to better-auth) as the row comes and goes. Building the
+  instance reads nothing, so `index.ts` calls `auth.api.listOidcProviders` once at
+  boot: a bad table fails the boot, not the first sign-in.
 - **Who may pair is `mayChangeSignIn` (`auth/owner.ts`)**, which the plugin asks with
-  the session it reads from the request's headers. So a hand-written resolver hands
+  the session it reads from the request's headers: the owner, at any time; with no
+  owner, anyone, but only inside the setup window. So a hand-written resolver hands
   `auth.api` the caller's headers, and tests send a real session
   (`createSessionToken`), not only a `userId`.
+- **The setup window** opens when the server starts and lasts
+  `AUTH_DEFAULTS.ssoSetupWindowMinutes` (15). `index.ts` captures `startedAt` first
+  thing and passes it to `createAuth`, which opens it (`openSetupWindow`) and puts it
+  on the instance as `auth.setupWindow`, so the window `canPair` checks and the one
+  `ssoSetup.setupWindowEndsAt` reports are the same object. Tests pass `startedAt`
+  to `createTestAuth`. It is a tunable, never an env var; a restart is how an
+  operator opens it again. A refusal with no owner is FORBIDDEN with
+  `extensions.reason` `SETUP_WINDOW_CLOSED`, and the login page says to restart or
+  to sign in by link and pair from Settings. `SECURE_LOCAL_NET` does not touch it.
 - **Anything that builds a URL gets `forwardedHeaders(ctx.origin, …)`** (`http/forwarded.ts`):
   pairing, which registers the redirect URI, and the two browser legs in `http/sso.ts`.
   With no `APP_URL` the base URL is per request, from those headers. Yoga's headers are
   not the global `Headers` class, so nothing checks `instanceof Headers`.
-- **The app's GraphQL is unchanged**: `ssoSetup`, `pairSso`, `unpairSso`, `authConfig.sso`
-  and `verifyOneTimeToken` (now the plugin's `verifyOidcSignIn`) over `auth.api`. The plugin
-  keeps several providers; the app pairs one, so `pairSso` over a pairing is `CONFLICT`.
+- **Several providers, up to `AUTH_DEFAULTS.oidcMaxProviders` (5).** The GraphQL
+  (`sso/resolvers.ts`, `auth/resolvers.ts`) is:
+  `authConfig.ssoProviders: [SsoProvider!]!` (`providerId`, `name`, `signInPath`),
+  `ssoSetup: SsoSetup!` (`providers: [SsoProviderSetup!]!` with `providerId`, `name`,
+  `source: SsoSource` (`PAIRED`, `ENV`), `issuer` (null unless `canPair`),
+  `redirectUri`; then `canPair`, `maxProviders`, `setupWindowEndsAt`, null once there is
+  an owner), `pairSso(setupUrl): SsoSetup!`, `unpairSso(providerId): SsoSetup!` and
+  `verifyOneTimeToken` (the plugin's `verifyOidcSignIn`). The plugin's codes map in
+  `pairingError`, with the code as `extensions.reason`: `NOT_ALLOWED_TO_PAIR` and
+  `SET_BY_ENVIRONMENT` are FORBIDDEN, `ALREADY_PAIRED` (the same issuer) and
+  `TOO_MANY_PROVIDERS` are CONFLICT, `NO_SUCH_PROVIDER` is NOT_FOUND, `RATE_LIMITED` is
+  TOO_MANY_REQUESTS, and the other pairing failures are BAD_USER_INPUT.
 - **The sign-in starts at `/api/auth/oidc-pairing/sign-in/<id>`** and comes back to
   `/api/auth/sso/callback/<id>`, the redirect URI each pairing registers. It ends on
   `/auth/sso?token=…` with a one-time token, never a session cookie.
-- **A provider that sends no `name`** gets the address's local part, in the
-  `user.create.before` hook, as a sign-in by link does.
+- **Names are the plugin's for an OIDC sign-in**: `name`, else `preferred_username`, else
+  the address's local part, filled in from sso's `provisionUser` just after the account
+  is made. So the `user.create.before` hook leaves a blank name alone when its context's
+  `path` is one of sso's (`isSsoSignIn`), and fills it with the local part only for the
+  other sign-ups (a magic link asks for no name). Filling it there for OIDC too would
+  lose the username.
+- **The id token is not required.** `main` once had genericOAuth's
+  `requireIdTokenVerification: true`; `@better-auth/sso` verifies an id token whenever
+  the provider sends one but has no option to refuse a token response without one (it
+  reads userinfo instead, over the back channel). Don't add a workaround here; it
+  belongs in the plugin or upstream.
 - **`oidc_settings` is read only by the boot move** (`sso/migrate.ts`): a pairing kept
   the old way moves its client to the new callback at the provider (RFC 7592, on the
   origin it was paired on) and becomes a provider row. A provider that refuses leaves
@@ -656,8 +687,9 @@ The rules are in `cubicecho_frontend` → `testing.md`. What is particular here:
   `documentServer`, `shareLinkServer`, `sharingServer` (documents and
   links over one list, so a re-key moves the document the page shows),
   `tagServer` (tags over another server's documents, whose `tags` are its own
-  objects, so a rename shows on every document) and `taggingServer` (documents
-  and tags together). `mergeResolvers` lays one over another. Every document
+  objects, so a rename shows on every document), `taggingServer` (documents
+  and tags together) and `ssoServer` (OIDC providers, with an `SsoCaller` that
+  plays the owner, a new instance inside or after its setup window, or a stranger). `mergeResolvers` lays one over another. Every document
   fixture has `tags`, since `Library` asks for them.
 - **There are two ways to give a story a server**, under
   `parameters.apolloClient` (`app/.storybook/graphql.tsx`). `mocks` is Apollo's

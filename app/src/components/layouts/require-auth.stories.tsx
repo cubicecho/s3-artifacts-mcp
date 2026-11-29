@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { GraphQLError } from 'graphql';
 import { Route, Routes } from 'react-router';
 import { expect, fn, waitFor } from 'storybook/test';
+import { ssoServer } from '@/components/domain/sso-fixtures';
 import { clearToken, getToken, setToken } from '@/lib/auth';
 import { ROUTES } from '@/lib/routes';
 import { SettingsRoute } from '@/routes/settings';
@@ -34,14 +35,7 @@ function Framed() {
 }
 
 const OWNER = { id: '9c1f0a6e-5d33-4f1b-8e27-0a9b8c7d6e5f', email: 'owner@example.com' };
-const NOTHING_PAIRED = {
-  source: 'NONE',
-  issuer: null,
-  name: null,
-  canPair: true,
-  redirectUri: 'http://localhost:3005/sso/oidc/callback',
-};
-const SERVER = { Query: { me: () => OWNER, ssoSetup: () => NOTHING_PAIRED } };
+const SERVER = { Query: { me: () => OWNER, ssoSetup: ssoServer([]).Query.ssoSetup } };
 
 const meta = {
   title: 'Layouts/RequireAuth',

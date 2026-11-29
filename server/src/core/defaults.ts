@@ -63,6 +63,13 @@ export interface AuthSettings {
   oidcName: string;
   /** How long pairing waits on the provider before calling it unreachable. */
   oidcPairingTimeoutMs: number;
+  /** How many OIDC providers may be paired at once. */
+  oidcMaxProviders: number;
+  /**
+   * How long after the server starts a provider may be paired from the login page while the instance has
+   * no owner. Past it, a restart opens it again; the owner may pair from Settings at any time.
+   */
+  ssoSetupWindowMinutes: number;
 }
 
 /** The shipped values of `AuthSettings`. */
@@ -74,6 +81,8 @@ export const AUTH_DEFAULTS: Readonly<AuthSettings> = Object.freeze({
   oneTimeTokenTtlMinutes: 3,
   oidcName: 'SSO',
   oidcPairingTimeoutMs: 10_000,
+  oidcMaxProviders: 5,
+  ssoSetupWindowMinutes: 15,
 });
 
 /** API keys, which MCP clients send instead of a session. */

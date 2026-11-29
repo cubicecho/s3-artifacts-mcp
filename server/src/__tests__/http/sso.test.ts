@@ -32,8 +32,8 @@ import { type FakeProvider, startFakeProvider } from '../sso/fake-provider.ts';
 // paired first, through the app's GraphQL, as an owner would.
 
 const VERIFY = 'mutation ($token: String!) { verifyOneTimeToken(token: $token) { token user { id name } } }';
-const CONFIG = '{ authConfig { sso { name signInPath } } }';
-const PAIR = 'mutation ($url: String!) { pairSso(setupUrl: $url) { source } }';
+const CONFIG = '{ authConfig { ssoProviders { providerId name signInPath } } }';
+const PAIR = 'mutation ($url: String!) { pairSso(setupUrl: $url) { providers { source } } }';
 const PROVIDER_ID = 'heautou';
 
 let db: TestDb;
@@ -90,7 +90,7 @@ async function pair(userId: string | null = null): Promise<void> {
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ query: PAIR, variables: { url: provider.setupUrl() } }),
   });
-  expect(await response.json()).toEqual({ data: { pairSso: { source: 'PAIRED' } } });
+  expect(await response.json()).toEqual({ data: { pairSso: { providers: [{ source: 'PAIRED' }] } } });
 }
 
 /** The cookies a response set, as a request's Cookie header. */
@@ -230,22 +230,24 @@ describe('OIDC sign-in', () => {
   });
 });
 
-describe('authConfig.sso', () => {
-  it('is null without a provider', async () => {
+describe('authConfig.ssoProviders', () => {
+  it('is empty without a provider', async () => {
     const data = await createClient(db, null, { auth }).expectOk(CONFIG);
-    expect(data.authConfig.sso).toBeNull();
+    expect(data.authConfig.ssoProviders).toEqual([]);
   });
 
   it('ignores OIDC_* in the environment: pairing is the only way to add a provider', async () => {
     vi.stubEnv('OIDC_ISSUER', provider.issuer);
     vi.stubEnv('OIDC_CLIENT_ID', 'someone');
     const data = await createClient(db, null, { auth }).expectOk(CONFIG);
-    expect(data.authConfig.sso).toBeNull();
+    expect(data.authConfig.ssoProviders).toEqual([]);
   });
 
   it('names the paired provider and where to start', async () => {
     await pair();
     const data = await createClient(db, null, { auth }).expectOk(CONFIG);
-    expect(data.authConfig.sso).toEqual({ name: 'heautou', signInPath: ssoSignInPath(PROVIDER_ID) });
+    expect(data.authConfig.ssoProviders).toEqual([
+      { providerId: PROVIDER_ID, name: 'heautou', signInPath: ssoSignInPath(PROVIDER_ID) },
+    ]);
   });
 });

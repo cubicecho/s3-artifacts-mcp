@@ -2,10 +2,9 @@ import { useMutation, useQuery } from '@apollo/client/react';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { graphql } from '@/__generated__';
-import { SsoSource } from '@/__generated__/graphql';
 import { InputField, useAppForm } from '@/components/app-form';
 import { CenteredCardLayout } from '@/components/centered-card-layout';
-import { PairSsoForm, SsoSetupQuery } from '@/components/domain/sso-pairing';
+import { hasRoomForProvider, PairSsoForm, SsoSetupQuery, setupWindowEnd } from '@/components/domain/sso-pairing';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { FormElement } from '@/components/ui/form-element';
@@ -39,7 +38,8 @@ const SignInOptions = graphql(`
   query SignInOptions {
     authConfig {
       hasOwner
-      sso {
+      ssoProviders {
+        providerId
         name
         signInPath
       }
@@ -52,12 +52,14 @@ const SignInOptions = graphql(`
  *
  * On a trusted network the server answers with a session instead of a link, and
  * the page goes straight to the documents. Where the instance has an OIDC provider,
- * a button for it comes first; a sign-in there that failed comes back here with
+ * a button for each comes first; a sign-in there that failed comes back here with
  * `?error=` and, from better-auth, `?error_description=`.
  *
  * The first account to sign in owns the instance and every other address is refused, so a new
- * instance says so. With no provider yet it also offers to pair one here, so whoever installs it
- * can set sign-in up before there is an owner. After that, pairing is the owner's, in Settings.
+ * instance says so. It also offers to pair providers here, so whoever installs it can set sign-in
+ * up before there is an owner, but only in the setup window after the server starts; once that
+ * has closed, the page says how to open it again. After there is an owner, pairing is the owner's,
+ * in Settings.
  *
  * @returns The sign-in page.
  */
@@ -66,13 +68,17 @@ export function LoginPage() {
   const [sent, setSent] = useState<{ email: string; magicLink: string | null } | null>(null);
   const [requestLink, { error }] = useMutation(RequestSignIn);
   const options = useQuery(SignInOptions).data?.authConfig;
-  const sso = options?.sso ?? null;
+  const providers = options?.ssoProviders ?? [];
+  // A failed sign-in does not say which provider it was; with one, it can only have been that one.
+  const [onlyProvider] = providers.length === 1 ? providers : [];
   const [params] = useSearchParams();
   const ssoError = params.get('error');
   const ssoErrorDescription = params.get('error_description');
   const setup = useQuery(SsoSetupQuery).data?.ssoSetup;
   const unowned = options?.hasOwner === false;
-  const offerSetup = unowned && setup?.canPair === true && setup.source === SsoSource.None;
+  const offerSetup = unowned && setup?.canPair === true && hasRoomForProvider(setup);
+  // With no owner, a caller turned away from pairing is one who came after the window closed.
+  const setupClosed = unowned && setup?.canPair === false;
   const [tab, setTab] = useState<Tab>('sign-in');
   const [paired, setPaired] = useState<string | null>(null);
   const refusal = ownerRefusalOf(error);
@@ -145,6 +151,13 @@ export function LoginPage() {
             description="The first account to sign in owns it. Every other address is refused after that."
           />
         ) : null}
+        {setupClosed ? (
+          <Alert
+            variant="warning"
+            title="Sign-in can no longer be set up here"
+            description={`Providers could be paired on this page until ${setupWindowEnd(setup?.setupWindowEndsAt)}, shortly after the server started. Restart the server to pair here again, or sign in by link (it is in the server log) and pair from Settings, under Auth.`}
+          />
+        ) : null}
         {ssoError === SSO_OFF ? (
           <Alert
             variant="warning"
@@ -154,16 +167,22 @@ export function LoginPage() {
         ) : ssoError ? (
           <Alert
             variant="destructive"
-            title={sso ? `Signing in with ${sso.name} didn't work` : "Signing in didn't work"}
+            title={onlyProvider ? `Signing in with ${onlyProvider.name} didn't work` : "Signing in didn't work"}
             description={
               ssoErrorDescription ?? `The provider answered ${ssoError}. Try again, or ask whoever runs this instance.`
             }
           />
         ) : null}
-        {sso ? (
+        {providers.length > 0 ? (
           <>
-            {/* A plain link, not the router's: the server sends the browser on to the provider. */}
-            <Button content={`Sign in with ${sso.name}`} linkSlot={<a href={sso.signInPath} />} />
+            {providers.map((provider) => (
+              // A plain link, not the router's: the server sends the browser on to the provider.
+              <Button
+                key={provider.providerId}
+                content={`Sign in with ${provider.name}`}
+                linkSlot={<a href={provider.signInPath} />}
+              />
+            ))}
             <p className="text-center text-foreground/60 text-sm">or get a sign-in link by email</p>
           </>
         ) : null}
@@ -203,7 +222,8 @@ export function LoginPage() {
             <TabsContent value="set-up" className="flex flex-col gap-4">
               <p className="text-foreground/60 text-sm">
                 Pair {APP_NAME} with an OpenID Connect provider, such as heautou, and its button joins the emailed link
-                here. Paste the setup URL its admin made for {APP_NAME}.
+                here. Paste the setup URL its admin made for {APP_NAME}. This page can pair providers until{' '}
+                {setupWindowEnd(setup?.setupWindowEndsAt)}; after that, the owner pairs them from Settings.
               </p>
               <PairSsoForm
                 onPaired={(name) => {

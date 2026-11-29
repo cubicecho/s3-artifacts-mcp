@@ -55,10 +55,6 @@ export async function resetTestDb(db: TestDb): Promise<void> {
  * @param db - Test db.
  */
 export async function closeTestDb(db: TestDb): Promise<void> {
-  // An auth instance reads the providers table as it starts (the pairing plugin's init), and a test
-  // that never calls it would otherwise close the db under that read.
-  await Promise.all(startups.get(db) ?? []);
-  startups.delete(db);
   // biome-ignore lint/suspicious/noExplicitAny: the PGlite client behind the postgres-js-shaped DB type
   await (db as any).$client.close();
 }
@@ -80,30 +76,34 @@ export interface TestAuth {
   links: MagicLink[];
 }
 
+/** What a test may change about its auth instance. */
+export interface TestAuthOptions {
+  /**
+   * When the server started, which opens the setup window. Pass one long enough ago to play an instance
+   * whose window has closed.
+   *
+   * @defaultValue now
+   */
+  startedAt?: Date;
+}
+
 /**
  * better-auth over the test db, with magic links captured instead of logged.
  *
  * @param db - The test database.
+ * @param [options] - What to change.
  */
-export function createTestAuth(db: TestDb): TestAuth {
+export function createTestAuth(db: TestDb, { startedAt }: TestAuthOptions = {}): TestAuth {
   const links: MagicLink[] = [];
   const auth = createAuth(db, {
     secret: TEST_SECRET,
+    startedAt,
     sendMagicLink: async (link) => {
       links.push(link);
     },
   });
-  // Settled either way: a test that uses the instance meets a failed start itself, through `auth.api`.
-  const startup = auth.$context.then(
-    () => undefined,
-    () => undefined,
-  );
-  startups.set(db, [...(startups.get(db) ?? []), startup]);
   return { auth, links };
 }
-
-/** Each test db's auth instances, still starting. `closeTestDb` waits for them. */
-const startups = new WeakMap<TestDb, Promise<void>[]>();
 
 /**
  * Opens a session for a user straight through better-auth's adapter, as a sign-in would, for a request that

@@ -6,6 +6,7 @@ import { closeDatabase, db } from '@cubicecho/s3-artifacts-mcp-db';
 import { waitForDatabase } from '@cubicecho/s3-artifacts-mcp-db/wait';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createAuth } from './auth/better-auth.ts';
+import { hasOwner } from './auth/owner.ts';
 import { createRateLimiter } from './auth/rate-limit.ts';
 import {
   appUrl,
@@ -31,6 +32,8 @@ const DEFAULT_POSTGRES_PORT = '5432';
 /** Every interface. The container's port mapping decides who can reach it. */
 const LISTEN_HOST = '0.0.0.0';
 
+// Captured first, before the database is waited for: the setup window (auth/owner.ts) runs from here.
+const startedAt = new Date();
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = port();
 const staticDir = join(__dirname, '../../app/dist');
@@ -66,10 +69,11 @@ if (pairing.move === PairingMove.Moved) {
     `[sso] the paired OIDC provider could not be moved yet (${pairing.reason}); trying again at the next start.`,
   );
 }
-const auth = createAuth(db);
-// The pairing plugin reads the providers table as the instance starts; a failure there stops the boot here,
-// rather than surfacing on the first sign-in.
-await auth.$context;
+const auth = createAuth(db, { startedAt });
+// Building the instance reads nothing. The pairing plugin reads the providers table at its first request,
+// so this one makes it now: a bad table stops the boot here, rather than surfacing on the first sign-in.
+await auth.api.listOidcProviders({ headers: new Headers() });
+const isUnowned = (await hasOwner(db)) === false;
 const secrets = createSecretBox(authSecret());
 const storage = createStorageRegistry({ db, secrets });
 const app = createApp({ db, auth, limiter: createRateLimiter(), storage, secrets, staticDir });
@@ -80,6 +84,10 @@ const server = app.listen(PORT, LISTEN_HOST, () => {
   // the same wrong one that breaks their magic links.
   console.log(`[server] ready at ${appUrl()}`);
   console.log(`[server] GraphQL at ${appUrl()}/graphql`);
+  if (isUnowned) {
+    const endsAt = auth.setupWindow.endsAt.toISOString();
+    console.log(`[sso] the instance has no owner: a provider can be paired from the login page until ${endsAt}`);
+  }
   if (magicLinkRequired() === false) {
     console.warn('[auth] SECURE_LOCAL_NET is on: an email address signs in without a link. Private networks only.');
   } else if (magicLinkExposed()) {

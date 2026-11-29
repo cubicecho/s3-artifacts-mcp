@@ -17,8 +17,8 @@ const AUTH_SDL = parse(`
     secureLocalNet: Boolean!
     "Whether signing in means following a link."
     magicLink: Boolean!
-    "The paired OIDC provider to sign in with, or null when there is none."
-    sso: SsoProvider
+    "The OIDC providers to sign in with, one login button each. Empty when there are none."
+    ssoProviders: [SsoProvider!]!
     """
     Whether someone owns this instance yet. False on a fresh instance, where the first account to
     sign in becomes its owner; after that every other address is refused (FORBIDDEN).
@@ -28,6 +28,8 @@ const AUTH_SDL = parse(`
 
   "An OpenID Connect provider the login page offers."
   type SsoProvider {
+    "The provider's id: the last part of signInPath."
+    providerId: String!
     "What the button calls it: the name in the setup URL."
     name: String!
     "Where the button sends the browser, on this origin."
@@ -194,11 +196,15 @@ export function applyAuthExtension(schema: GraphQLSchema): GraphQLSchema {
   queries.me.resolve = (_parent: unknown, _args: unknown, context: Context) => loadUser(context, requireAuth(context));
 
   queries.authConfig.resolve = async (_parent: unknown, _args: unknown, context: Context) => {
-    const [provider] = (await listProviders(context)).providers;
+    const { providers } = await listProviders(context);
     return {
       secureLocalNet: magicLinkRequired() === false,
       magicLink: magicLinkRequired(),
-      sso: provider === undefined ? null : { name: provider.name, signInPath: ssoSignInPath(provider.providerId) },
+      ssoProviders: providers.map(({ providerId, name }) => ({
+        providerId,
+        name,
+        signInPath: ssoSignInPath(providerId),
+      })),
       hasOwner: await hasOwner(context.db),
     };
   };

@@ -2,49 +2,35 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { GraphQLError } from 'graphql';
 import { Route, Routes } from 'react-router';
 import { expect, fn, userEvent, type within } from 'storybook/test';
+import {
+  FULL,
+  HEAUTOU,
+  KEYCLOAK,
+  SsoCaller,
+  type SsoProviderFixture,
+  ssoServer,
+} from '@/components/domain/sso-fixtures';
 import { clearToken, getToken } from '@/lib/auth';
 import { ROUTES } from '@/lib/routes';
 import { LoginPage } from './login';
 
 /**
- * The sign-in page, with and without an OIDC provider configured. `authConfig` is answered
- * by a mock server built from the real SDL, so a renamed field on `SsoProvider` fails here.
+ * The sign-in page, with no OIDC provider, one or several, and on a new instance inside and after
+ * its setup window. `authConfig` and `ssoSetup` are answered by a mock server built from the real
+ * SDL, so a renamed field on `SsoProvider` fails here.
  */
 
-const SSO = { name: 'heautou', signInPath: '/sso/oidc' };
-
-const REDIRECT_URI = 'http://localhost:3005/sso/oidc/callback';
-
-/** An instance that already has accounts, or one whose provider is not the caller's to change. */
-const NO_SETUP: { source: string; issuer: string | null; name: string | null; canPair: boolean; redirectUri: string } =
-  {
-    source: 'NONE',
-    issuer: null,
-    name: null,
-    canPair: false,
-    redirectUri: REDIRECT_URI,
-  };
-
-function resolvers(sso: typeof SSO | null, setup = NO_SETUP) {
-  // An instance anyone may pair is one with no owner yet; the server answers both from the same fact.
-  return { Query: { authConfig: () => ({ sso, hasOwner: setup.canPair === false }), ssoSetup: () => setup } };
+/** A server whose instance has an owner, with these providers. */
+function resolvers(providers: readonly SsoProviderFixture[] = []) {
+  return ssoServer(providers, { caller: SsoCaller.Stranger });
 }
 
-/** A brand-new instance: no accounts and no provider, so anyone may pair one, and pairing works. */
-function newInstance() {
-  let sso: typeof SSO | null = null;
-  let setup = { ...NO_SETUP, canPair: true };
-  return {
-    Query: { authConfig: () => ({ sso, hasOwner: false }), ssoSetup: () => setup },
-    Mutation: {
-      pairSso: () => {
-        sso = SSO;
-        setup = { ...setup, source: 'PAIRED', issuer: 'https://id.example.com/oidc', name: SSO.name };
-        return setup;
-      },
-    },
-  };
+/** A brand-new instance: no owner, inside the setup window, so anyone may pair, and pairing works. */
+function newInstance(providers: readonly SsoProviderFixture[] = []) {
+  return ssoServer(providers, { caller: SsoCaller.NewInstance });
 }
+
+const HEAUTOU_PATH = '/api/auth/oidc-pairing/sign-in/heautou';
 
 const EMAIL = 'archivist@example.com';
 
@@ -53,7 +39,7 @@ const signInRequests = fn();
 /** A server whose `requestSignIn` answers with `answer`, recording each address it was asked for. */
 function signIn(answer: () => unknown) {
   return {
-    Query: resolvers(null).Query,
+    Query: resolvers().Query,
     Mutation: {
       requestSignIn: (_parent: unknown, args: { email: string }) => {
         signInRequests(args.email);
@@ -86,7 +72,7 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
     router: { initialEntries: [ROUTES.login] },
-    apolloClient: { resolvers: resolvers(null) },
+    apolloClient: { resolvers: resolvers() },
   },
   beforeEach: () => {
     signInRequests.mockClear();
@@ -109,11 +95,38 @@ export const EmailOnly: Story = {
 
 /** A provider: its button comes first, and it is a plain link to the server's start route. */
 export const WithProvider: Story = {
-  parameters: { apolloClient: { resolvers: resolvers(SSO) } },
+  parameters: { apolloClient: { resolvers: resolvers([HEAUTOU]) } },
   play: async ({ canvas }) => {
     const button = await canvas.findByRole('link', { name: 'Sign in with heautou' });
-    await expect(button).toHaveAttribute('href', SSO.signInPath);
+    await expect(button).toHaveAttribute('href', HEAUTOU_PATH);
     await expect(canvas.getByRole('textbox', { name: /email/i })).toBeInTheDocument();
+  },
+};
+
+/** Several providers: a button each, in the order the server lists them, then the emailed link. */
+export const WithSeveralProviders: Story = {
+  parameters: { apolloClient: { resolvers: resolvers([HEAUTOU, KEYCLOAK]) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('link', { name: 'Sign in with heautou' })).toHaveAttribute(
+      'href',
+      HEAUTOU_PATH,
+    );
+    await expect(canvas.getByRole('link', { name: 'Sign in with keycloak' })).toHaveAttribute(
+      'href',
+      '/api/auth/oidc-pairing/sign-in/keycloak',
+    );
+    await expect(canvas.getByText('or get a sign-in link by email')).toBeInTheDocument();
+  },
+};
+
+/** With several providers, a failed sign-in cannot say which one it was, so it names none. */
+export const OneOfSeveralFailed: Story = {
+  parameters: {
+    router: { initialEntries: [`${ROUTES.login}?error=access_denied`] },
+    apolloClient: { resolvers: resolvers([HEAUTOU, KEYCLOAK]) },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("Signing in didn't work")).toBeInTheDocument();
   },
 };
 
@@ -121,7 +134,7 @@ export const WithProvider: Story = {
 export const ProviderFailed: Story = {
   parameters: {
     router: { initialEntries: [`${ROUTES.login}?error=access_denied`] },
-    apolloClient: { resolvers: resolvers(SSO) },
+    apolloClient: { resolvers: resolvers([HEAUTOU]) },
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("Signing in with heautou didn't work")).toBeInTheDocument();
@@ -189,7 +202,7 @@ export const ProviderRefusedOwner: Story = {
         })}`,
       ],
     },
-    apolloClient: { resolvers: resolvers(SSO) },
+    apolloClient: { resolvers: resolvers([HEAUTOU]) },
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("Signing in with heautou didn't work")).toBeInTheDocument();
@@ -203,6 +216,7 @@ export const SetUpNewInstance: Story = {
   parameters: { apolloClient: { resolvers: newInstance() } },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('tab', { name: 'Set up sign-in' }));
+    await expect(await canvas.findByText(/This page can pair providers until/)).toBeInTheDocument();
     await userEvent.type(
       await canvas.findByRole('textbox', { name: /setup url/i }),
       'https://id.example.com/oidc#setup=abc&name=heautou',
@@ -210,6 +224,48 @@ export const SetUpNewInstance: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Connect' }));
     await expect(await canvas.findByText('Paired with heautou')).toBeInTheDocument();
     await expect(await canvas.findByRole('link', { name: 'Sign in with heautou' })).toBeInTheDocument();
+  },
+};
+
+/** A new instance with one provider already: another can still be paired beside it, from the same tab. */
+export const SetUpAnotherProvider: Story = {
+  parameters: { apolloClient: { resolvers: newInstance([HEAUTOU]) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('link', { name: 'Sign in with heautou' })).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('tab', { name: 'Set up sign-in' }));
+    await userEvent.type(
+      await canvas.findByRole('textbox', { name: /setup url/i }),
+      'https://keycloak.example.com/oidc#setup=abc&name=keycloak',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Connect' }));
+    await expect(await canvas.findByText('Paired with keycloak')).toBeInTheDocument();
+    await expect(await canvas.findByRole('link', { name: 'Sign in with keycloak' })).toBeInTheDocument();
+    await expect(canvas.getByRole('link', { name: 'Sign in with heautou' })).toBeInTheDocument();
+  },
+};
+
+/** A new instance with as many providers as it can have: nothing more to set up, so no setup tab. */
+export const SetUpAtTheLimit: Story = {
+  parameters: { apolloClient: { resolvers: newInstance(FULL) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('link', { name: 'Sign in with provider-1' })).toBeInTheDocument();
+    await expect(canvas.queryByRole('tab', { name: 'Set up sign-in' })).toBeNull();
+  },
+};
+
+/**
+ * A new instance whose setup window has closed: no setup tab, and the page says how to open it
+ * again (a restart) or where else to pair (Settings, after signing in by the logged link).
+ */
+export const SetupWindowClosed: Story = {
+  parameters: { apolloClient: { resolvers: ssoServer([], { caller: SsoCaller.WindowClosed }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Sign-in can no longer be set up here')).toBeInTheDocument();
+    await expect(canvas.getByText(/Restart the server to pair here again/)).toBeInTheDocument();
+    await expect(canvas.getByText(/sign in by link \(it is in the server log\)/)).toBeInTheDocument();
+    await expect(canvas.queryByRole('tab', { name: 'Set up sign-in' })).toBeNull();
+    // Still the form: signing in by link is how the owner gets to Settings.
+    await expect(canvas.getByRole('textbox', { name: /email/i })).toBeInTheDocument();
   },
 };
 

@@ -10,7 +10,7 @@ import { ensureAppSettings } from '../app-settings/app-settings.ts';
 import { appUrl, authSecret, configuredAppUrl } from '../core/config.ts';
 import { API_KEY_DEFAULTS, AUTH_DEFAULTS } from '../core/defaults.ts';
 import { SECONDS_PER_MINUTE } from '../core/wire.ts';
-import { mayChangeSignIn, refuseSecondUser } from './owner.ts';
+import { mayChangeSignIn, openSetupWindow, refuseSecondUser } from './owner.ts';
 
 // Sessions, magic links and OIDC sign-in, through better-auth. The GraphQL
 // mutations in resolvers.ts call `auth.api` directly, and the bearer plugin is
@@ -44,6 +44,13 @@ export interface AuthOptions {
    * @defaultValue `logMagicLink`
    */
   sendMagicLink?: (link: MagicLink) => Promise<void>;
+  /**
+   * When the server started, which opens the setup window (auth/owner.ts). `index.ts` passes the time it
+   * captured at boot; a test passes one long ago to play an instance whose window has closed.
+   *
+   * @defaultValue now
+   */
+  startedAt?: Date;
 }
 
 /** Where `requestMagicLink` waits for the link its own call produced. */
@@ -94,11 +101,15 @@ async function logMagicLink(link: MagicLink): Promise<void> {
  * Server code calls `auth.api.*`, and no REST routes are mounted. The return type is left
  * inferred: `Auth` is derived from it, because the plugins decide what `auth.api` has.
  */
-export function createAuth(db: DB, { secret = authSecret(), sendMagicLink = logMagicLink }: AuthOptions = {}) {
+export function createAuth(
+  db: DB,
+  { secret = authSecret(), sendMagicLink = logMagicLink, startedAt = new Date() }: AuthOptions = {},
+) {
   const configuredUrl = configuredAppUrl();
   const dynamicBaseUrl = configuredUrl === null;
+  const setupWindow = openSetupWindow(startedAt);
 
-  return betterAuth({
+  const auth = betterAuth({
     // The rc drizzle instance is keyed by relations, so the adapter can't discover tables itself.
     database: drizzleAdapter(db, {
       provider: 'pg',
@@ -171,7 +182,7 @@ export function createAuth(db: DB, { secret = authSecret(), sendMagicLink = logM
       // has it, even one this instance never checked itself (the plugin's default).
       ...oidcPairingPlugins({
         clientName: 's3-artifacts-mcp',
-        canPair: ({ userId }) => mayChangeSignIn(db, userId),
+        canPair: ({ userId }) => mayChangeSignIn(db, userId, setupWindow),
         // Paths, taken on the address the browser came in on when there is no APP_URL.
         signedInURL: '/auth/sso',
         errorURL: '/login',
@@ -179,6 +190,7 @@ export function createAuth(db: DB, { secret = authSecret(), sendMagicLink = logM
           handOffTokenTtlMinutes: AUTH_DEFAULTS.oneTimeTokenTtlMinutes,
           providerTimeoutMs: AUTH_DEFAULTS.oidcPairingTimeoutMs,
           providerName: AUTH_DEFAULTS.oidcName,
+          maxPairedProviders: AUTH_DEFAULTS.oidcMaxProviders,
         },
       }),
       magicLink({
@@ -204,9 +216,12 @@ export function createAuth(db: DB, { secret = authSecret(), sendMagicLink = logM
       }),
     ],
   });
+  // The window travels with the instance whose `canPair` it decides, so what the login page is told
+  // about it (sso/resolvers.ts) can never be another window than the one pairing is checked against.
+  return Object.assign(auth, { setupWindow });
 }
 
-/** The better-auth instance as `createAuth` configures it, plugins included. */
+/** The better-auth instance as `createAuth` configures it, plugins included, and its setup window. */
 export type Auth = ReturnType<typeof createAuth>;
 
 /**

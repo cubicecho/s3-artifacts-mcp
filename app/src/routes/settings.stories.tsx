@@ -3,6 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { type BucketFixture, bucketServer, MIXED_BUCKETS } from '@/components/domain/bucket-fixtures';
 import { MARKDOWN_DOCUMENT, PDF_DOCUMENT } from '@/components/domain/document-fixtures';
 import { mergeResolvers, shareLinkFixture, sharingServer } from '@/components/domain/share-link-fixtures';
+import { ssoServer } from '@/components/domain/sso-fixtures';
 import { AppLayout } from '@/components/layouts/app-layout';
 import { clientId } from '@/lib/id';
 import { ROUTES } from '@/lib/routes';
@@ -29,14 +30,7 @@ const RESOLVERS = {
   Query: {
     ...bucketServer([]).resolvers.Query,
     me: () => ({ id: '9c1f0a6e-5d33-4f1b-8e27-0a9b8c7d6e5f', email: 'owner@example.com' }),
-    ssoSetup: () => ({
-      source: 'NONE',
-      issuer: null,
-      name: null,
-      canPair: true,
-      redirectUri: 'http://localhost:3005/sso/oidc/callback',
-    }),
-    authConfig: () => ({ sso: null }),
+    ...ssoServer([]).Query,
     apiKeys: () => [],
   },
 };
