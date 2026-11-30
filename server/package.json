@@ -18,7 +18,7 @@
     "@cubicecho/better-auth-oidc-pairing": "^1.1.0",
     "@cubicecho/s3-artifacts-mcp-db": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@vantreeseba/drizzle-graphql": "^16.0.0",
+    "@vantreeseba/drizzle-graphql": "^19.1.1",
     "better-auth": "^1.7.28",
     "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.3.0",
