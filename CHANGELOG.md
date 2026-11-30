@@ -1,3 +1,13 @@
+# [2.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v1.6.0...v2.0.0) (2026-11-30)
+
+* feat(sso)!: drop the oidc_settings table and its boot move ([95531a4](https://github.com/cubicecho/s3-artifacts-mcp/commit/95531a4d08c17ee579c091a169ff6c85301cdb28))
+
+### BREAKING CHANGES
+
+* an instance upgrading from before 1.6.0 with a paired
+  OIDC provider must start 1.6.0 once first, or the pairing is lost and the
+  owner signs in by magic link and pairs again from Settings -> Auth.
+
 # [1.6.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v1.5.0...v1.6.0) (2026-11-29)
 
 ### Bug Fixes
