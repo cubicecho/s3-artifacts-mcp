@@ -1,5 +1,7 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import { badInput } from './errors.ts';
+
+const idSchema = z.uuid();
 
 /**
  * Checks input against a schema.
@@ -16,4 +18,19 @@ export function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown): T {
     throw badInput(result.error.issues[0]?.message ?? 'Invalid input');
   }
   return result.data;
+}
+
+/**
+ * The distinct ids of a list, or null when one is not a UUID and so names no row.
+ *
+ * @param ids - The ids as sent.
+ * @returns The ids, each once.
+ */
+export function distinctIds(ids: readonly unknown[]): string[] | null {
+  const parsed = ids.map((id) => idSchema.safeParse(id));
+  const isMalformed = parsed.some((result) => result.success === false);
+  if (isMalformed) {
+    return null;
+  }
+  return [...new Set(parsed.flatMap((result) => (result.success ? [result.data] : [])))];
 }

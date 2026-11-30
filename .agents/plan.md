@@ -298,7 +298,7 @@ Better-auth's tables (users, sessions, verification, apikeys) as Engrafo.
 - **Endpoint:** `/mcp/b/:slug`, stateless Streamable HTTP like Engrafo's `/mcp`, mounted before the static handler.
   - An unknown slug or a bucket with `mcp_enabled` off answers the same 404.
   - Every tool re-reads the bucket row per call, so switching it off takes effect on the next call (Engrafo's `loadMcpAccess` rule).
-- **Auth:** an API key in `Authorization: Bearer` or `x-api-key`, never a session, and `SECURE_LOCAL_NET` does not waive it.
+- **Auth:** an API key in `Authorization: Bearer` or `x-api-key`, never a session, and `SECURE_LOCAL_NET` does not waive it. A key may be limited to chosen buckets when it is made; any other bucket is the same 404.
   - Keys are better-auth's api-key plugin with prefix `s3a_` and the plugin's rate limit off.
   - Only a session can create or revoke keys.
 - **Read tools** (always on):
@@ -369,7 +369,7 @@ Better-auth's tables (users, sessions, verification, apikeys) as Engrafo.
 | Buckets | List; add/edit dialog (preset, endpoint, public endpoint, region, bucket, access key, secret which can be replaced but not read, path-style); Test; re-enter secret; remove/forget |
 | Share links | All links, filtered by state (active, expired, revoked), copy, remove from list, a link to each document |
 | MCP | Per-bucket switches and URLs, the client snippet |
-| API keys | Create (shown once), list with last used, revoke |
+| API keys | Create (shown once; every bucket or chosen ones), list with what it reaches and last used, revoke |
 | Sign-in | OIDC pairing (Engrafo's `sso-pairing`) |
 | General | Max upload size, default link expiry (the share dialog's picker, D12) and permission: one form with Save |
 
@@ -470,5 +470,4 @@ Each step is one or more Conventional Commits, and each ends green.
 - More accounts and per-user document shares: add a `document_shares` table and widen the `documents` scope to "owner or shared".
 - Share links that go through the app, for instant revocation, no 7-day cap and download counts.
 - Moving documents between buckets.
-- API keys limited to chosen buckets.
 - Link passwords.

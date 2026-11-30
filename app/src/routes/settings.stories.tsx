@@ -49,6 +49,8 @@ interface ApiKeyFixture {
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
+  /** The buckets it is limited to, or null for every bucket. */
+  buckets: { id: string; name: string; slug: string }[] | null;
 }
 
 const CLAUDE_CODE_KEY: ApiKeyFixture = {
@@ -58,16 +60,35 @@ const CLAUDE_CODE_KEY: ApiKeyFixture = {
   lastUsedAt: '2026-10-20T08:00:00.000Z',
   expiresAt: null,
   createdAt: '2026-10-01T09:00:00.000Z',
+  buckets: null,
+};
+
+/** A key limited to one bucket. */
+const LIMITED_KEY: ApiKeyFixture = {
+  ...CLAUDE_CODE_KEY,
+  id: '4a3b2c1d-6e5f-4f70-8a9b-0c1d2e3f4a5c',
+  name: 'Notes agent',
+  buckets: [MIXED_BUCKETS[0]],
+};
+
+/** A key whose buckets have all been deleted. */
+const STRANDED_KEY: ApiKeyFixture = {
+  ...CLAUDE_CODE_KEY,
+  id: '5b4c3d2e-7f60-4f70-8a9b-0c1d2e3f4a5d',
+  name: 'Old agent',
+  buckets: [],
 };
 
 /** A server whose keys can be made and revoked, so a story sees the list change. */
 function keyServer(start: ApiKeyFixture[]) {
   const keys = [...start];
   return {
-    Query: { ...RESOLVERS.Query, apiKeys: () => keys },
+    Query: { ...RESOLVERS.Query, ...bucketServer(MIXED_BUCKETS).resolvers.Query, apiKeys: () => keys },
     Mutation: {
-      createApiKey: (_parent: unknown, args: { name: string }) => {
-        const apiKey = { ...CLAUDE_CODE_KEY, id: clientId(), name: args.name, lastUsedAt: null };
+      createApiKey: (_parent: unknown, args: { name: string; bucketIds?: string[] | null }) => {
+        const { bucketIds } = args;
+        const buckets = bucketIds ? MIXED_BUCKETS.filter((bucket) => bucketIds.includes(bucket.id)) : null;
+        const apiKey = { ...CLAUDE_CODE_KEY, id: clientId(), name: args.name, lastUsedAt: null, buckets };
         keys.unshift(apiKey);
         return { apiKey, key: 's3a_Ab12Cd34TheRestOfTheSecretKey' };
       },
@@ -256,7 +277,81 @@ export const MakesAKey: Story = {
     await userEvent.click(shown.getByRole('button', { name: 'Done' }));
 
     await expect(await canvas.findByText('Claude Desktop')).toBeInTheDocument();
+    await expect(canvas.getByText(/All buckets/)).toBeInTheDocument();
     await expect(canvas.queryByText(/TheRestOfTheSecretKey/)).not.toBeInTheDocument();
+  },
+};
+
+/** Each key says what it reaches, and one whose buckets are gone says it reaches none. */
+export const KeysSayWhatTheyReach: Story = {
+  parameters: {
+    router: at('api-keys'),
+    apolloClient: { resolvers: keyServer([CLAUDE_CODE_KEY, LIMITED_KEY, STRANDED_KEY]) },
+  },
+  play: async ({ canvas }) => {
+    const list = within(await canvas.findByRole('list', { name: 'API keys' }));
+    const rows = list.getAllByRole('listitem');
+    await expect(within(rows[0]).getByText(/All buckets/)).toBeInTheDocument();
+    await expect(within(rows[1]).getByText(new RegExp(`Only ${MIXED_BUCKETS[0].name}`))).toBeInTheDocument();
+    await expect(within(rows[2]).getByText(/No buckets/)).toBeInTheDocument();
+  },
+};
+
+/** A key limited to chosen buckets needs at least one, then says which in the list. */
+export const MakesALimitedKey: Story = {
+  parameters: { router: at('api-keys'), apolloClient: { resolvers: keyServer([]) } },
+  play: async ({ canvas, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await canvas.findByRole('button', { name: 'New key' }));
+    const form = within(await page.findByRole('dialog', { name: 'New API key' }));
+    await userEvent.type(form.getByRole('textbox', { name: /Name/ }), 'Limited agent');
+    await userEvent.click(form.getByRole('combobox', { name: 'Reaches' }));
+    await userEvent.click(await page.findByRole('option', { name: 'Only chosen buckets' }));
+    await waitFor(() => expect(page.queryByRole('option')).not.toBeInTheDocument());
+
+    await userEvent.click(form.getByRole('button', { name: 'Make key' }));
+    await expect(await form.findByText('Choose at least one bucket')).toBeInTheDocument();
+
+    const picker = form.getByRole('combobox', { name: /Buckets/ });
+    await userEvent.click(picker);
+    await userEvent.click(await page.findByRole('option', { name: new RegExp(MIXED_BUCKETS[0].name) }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.queryByRole('option')).not.toBeInTheDocument());
+    await userEvent.click(form.getByRole('button', { name: 'Make key' }));
+
+    const shown = within(await page.findByRole('dialog', { name: 'Your new API key' }));
+    await expect(shown.getByText(/the buckets you chose/)).toBeInTheDocument();
+    await userEvent.click(shown.getByRole('button', { name: 'Done' }));
+    await expect(await canvas.findByText(new RegExp(`Only ${MIXED_BUCKETS[0].name}`))).toBeInTheDocument();
+  },
+};
+
+/** Buckets that fail to load are a failure in the dialog, never an empty list. */
+export const LimitedKeyBucketsFail: Story = {
+  parameters: {
+    router: at('api-keys'),
+    apolloClient: {
+      resolvers: {
+        Query: {
+          ...RESOLVERS.Query,
+          buckets: () => {
+            throw new Error('The database is away');
+          },
+        },
+      },
+    },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await canvas.findByRole('button', { name: 'New key' }));
+    const form = within(await page.findByRole('dialog', { name: 'New API key' }));
+    await userEvent.click(form.getByRole('combobox', { name: 'Reaches' }));
+    await userEvent.click(await page.findByRole('option', { name: 'Only chosen buckets' }));
+    await waitFor(() => expect(page.queryByRole('option')).not.toBeInTheDocument());
+    await expect(await form.findByText('Could not load your buckets')).toBeInTheDocument();
+    await userEvent.click(form.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await page.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(page.queryByRole('dialog')).not.toBeInTheDocument());
   },
 };
 

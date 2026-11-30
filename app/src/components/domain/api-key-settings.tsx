@@ -24,6 +24,11 @@ const ApiKeys = graphql(`
       lastUsedAt
       expiresAt
       createdAt
+      buckets {
+        id
+        name
+        slug
+      }
     }
   }
 `);
@@ -38,16 +43,31 @@ interface ApiKeyRow {
   lastUsedAt?: unknown;
   expiresAt?: unknown;
   createdAt: unknown;
+  buckets?: readonly { name: string }[] | null;
 }
 
 /**
- * A key's dates on one line.
+ * Which buckets a key reaches, in words.
  *
- * @param key - The key's dates, as `apiKeys` answers them.
- * @returns When it was last used, when it expires and when it was made.
+ * @param buckets - The buckets it is limited to, as `apiKeys` answers them; none for a key with no limit.
+ * @returns Every bucket, their names, or that there are none left.
+ */
+function keyReach(buckets: ApiKeyRow['buckets']): string {
+  if (!buckets) {
+    return 'All buckets';
+  }
+  return buckets.length === 0 ? 'No buckets left' : `Only ${buckets.map(({ name }) => name).join(', ')}`;
+}
+
+/**
+ * What a key reaches, and its dates, on one line.
+ *
+ * @param key - The key, as `apiKeys` answers it.
+ * @returns Its buckets, when it was last used, when it expires and when it was made.
  */
 function keyDetails(key: ApiKeyRow): string {
   return joinStats(
+    keyReach(key.buckets),
     key.lastUsedAt ? `Last used ${formatAgo(String(key.lastUsedAt))}` : 'Never used',
     key.expiresAt ? `Expires ${formatDate(String(key.expiresAt))}` : 'Never expires',
     `Made ${formatDate(String(key.createdAt))}`,

@@ -1,14 +1,29 @@
+import { buckets } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { API_KEY_PREFIX, type Auth } from '../../auth/better-auth.ts';
+import { API_KEY_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
-import { createClient, createTestAuth, createTestDb, createUser, type TestDb } from '../helpers.ts';
+import {
+  createClient,
+  createTestAuth,
+  createTestDb,
+  createTestStorageDeps,
+  createUser,
+  insertBucket,
+  type TestDb,
+} from '../helpers.ts';
 
 const CREATE = `
-  mutation ($name: String!, $expiresInDays: Int) {
-    createApiKey(name: $name, expiresInDays: $expiresInDays) { key apiKey { id name start expiresAt lastUsedAt } }
+  mutation ($name: String!, $expiresInDays: Int, $bucketIds: [UUID!]) {
+    createApiKey(name: $name, expiresInDays: $expiresInDays, bucketIds: $bucketIds) {
+      key
+      apiKey { id name start expiresAt lastUsedAt buckets { id name slug } }
+    }
   }
 `;
 const LIST = '{ apiKeys { id name start } }';
+const LIST_BUCKETS = '{ apiKeys { name buckets { slug } } }';
 const REVOKE = 'mutation ($id: UUID!) { revokeApiKey(id: $id) }';
 
 describe('API keys', () => {
@@ -67,6 +82,48 @@ describe('API keys', () => {
     const { createApiKey } = await client().expectOk(CREATE, { name: 'Mine' });
     expect((await other().expectError(REVOKE, { id: createApiKey.apiKey.id })).code).toBe(ErrorCode.NotFound);
     expect((await auth.api.verifyApiKey({ body: { key: createApiKey.key } })).valid).toBe(true);
+  });
+
+  describe('limited to buckets', () => {
+    let docsId: string;
+    let theirsId: string;
+
+    beforeEach(async () => {
+      const { secrets } = createTestStorageDeps(db);
+      docsId = await insertBucket(db, secrets, userId, { slug: 'docs', bucket: 'docs' });
+      await insertBucket(db, secrets, userId, { slug: 'notes', bucket: 'notes' });
+      theirsId = await insertBucket(db, secrets, otherId, { slug: 'theirs', bucket: 'theirs' });
+    });
+
+    it('reaches every bucket when none are named', async () => {
+      const left = await client().expectOk(CREATE, { name: 'Out' });
+      const nulled = await client().expectOk(CREATE, { name: 'Null', bucketIds: null });
+      expect(left.createApiKey.apiKey.buckets).toBeNull();
+      expect(nulled.createApiKey.apiKey.buckets).toBeNull();
+    });
+
+    it('answers the buckets it was limited to, each once, when made and when listed', async () => {
+      const { createApiKey } = await client().expectOk(CREATE, { name: 'Docs', bucketIds: [docsId, docsId] });
+      expect(createApiKey.apiKey.buckets).toMatchObject([{ id: docsId, slug: 'docs' }]);
+      expect((await client().expectOk(LIST_BUCKETS)).apiKeys).toEqual([{ name: 'Docs', buckets: [{ slug: 'docs' }] }]);
+    });
+
+    it('lists no buckets, rather than every bucket, once its own are deleted', async () => {
+      await client().expectOk(CREATE, { name: 'Docs', bucketIds: [docsId] });
+      await db.delete(buckets).where(eq(buckets.id, docsId));
+      expect((await client().expectOk(LIST_BUCKETS)).apiKeys).toEqual([{ name: 'Docs', buckets: [] }]);
+    });
+
+    it('refuses none, too many, a missing bucket and someone else’s, and makes no key', async () => {
+      const tooMany = Array.from({ length: API_KEY_DEFAULTS.maxBuckets + 1 }, () => crypto.randomUUID());
+      const codeFor = async (bucketIds: string[]) =>
+        (await client().expectError(CREATE, { name: 'k', bucketIds })).code;
+      expect(await codeFor([])).toBe(ErrorCode.BadUserInput);
+      expect(await codeFor(tooMany)).toBe(ErrorCode.BadUserInput);
+      expect(await codeFor([docsId, crypto.randomUUID()])).toBe(ErrorCode.NotFound);
+      expect(await codeFor([docsId, theirsId])).toBe(ErrorCode.NotFound);
+      expect((await client().expectOk(LIST)).apiKeys).toEqual([]);
+    });
   });
 
   it('needs a session for every field', async () => {

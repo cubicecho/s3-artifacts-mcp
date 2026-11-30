@@ -286,6 +286,43 @@ describe('/mcp/b/:slug', () => {
       expect((await post(SLUG.theirs, { 'x-api-key': otherKey })).status).toBe(HttpStatus.Ok);
     });
 
+    it('a bucket outside the key’s limit, with the 404 an unknown slug gets', async () => {
+      const { key } = await auth.api.createApiKey({
+        body: { userId: owner, name: 'limited', rateLimitEnabled: false, permissions: { bucket: [readOnlyId] } },
+      });
+      const headers = { 'x-api-key': key };
+      expect((await post(SLUG.readOnly, headers)).status).toBe(HttpStatus.Ok);
+      const outside = await post(SLUG.writable, headers);
+      const unknown = await post('no-such-bucket', headers);
+      expect(outside.status).toBe(HttpStatus.NotFound);
+      expect(await outside.json()).toEqual(await unknown.json());
+      // The limit narrows the owner's buckets. It never opens one with MCP off, or someone else's.
+      expect((await post(SLUG.off, headers)).status).toBe(HttpStatus.NotFound);
+      expect((await post(SLUG.theirs, headers)).status).toBe(HttpStatus.NotFound);
+    });
+
+    it('someone else’s bucket, even to a key whose stored limit names it', async () => {
+      const [theirs] = await db.select().from(buckets).where(eq(buckets.slug, SLUG.theirs));
+      const { key } = await auth.api.createApiKey({
+        body: { userId: owner, name: 'forged', rateLimitEnabled: false, permissions: { bucket: [theirs.id] } },
+      });
+      expect((await post(SLUG.theirs, { 'x-api-key': key })).status).toBe(HttpStatus.NotFound);
+    });
+
+    it.each([
+      ['names no bucket', '{"bucket":[]}'],
+      ['names only a deleted bucket', '{"bucket":["7b1f0a6e-5d33-4f1b-8e27-0a9b8c7d6e5f"]}'],
+      ['is not JSON', '{"bucket":'],
+      ['is empty text', ''],
+      ['is JSON null', 'null'],
+      ['names another resource', '{"files":["read"]}'],
+    ])('every bucket when the stored limit %s', async (_name, permissions) => {
+      const made = await auth.api.createApiKey({ body: { userId: owner, name: 'odd', rateLimitEnabled: false } });
+      await db.update(apikeys).set({ permissions }).where(eq(apikeys.id, made.id));
+      const response = await post(SLUG.writable, { 'x-api-key': made.key });
+      expect(response.status).toBe(HttpStatus.NotFound);
+    });
+
     it('a body past the cap, as JSON-RPC', async () => {
       const response = await post(
         SLUG.writable,

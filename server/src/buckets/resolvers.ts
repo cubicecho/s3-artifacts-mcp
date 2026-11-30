@@ -30,7 +30,8 @@ import { type BucketTestResult, blockingStep, runBucketTest } from './test.ts';
 /** The table's key in the Drizzle schema, which `resolveSelection` names it by. */
 const BUCKETS_TABLE = 'buckets';
 /** The message for a bucket that does not exist or is not the caller's, which the caller may not tell apart. */
-const NOT_FOUND_MESSAGE = 'Bucket not found.';
+/** The message for a bucket that does not exist or is not the caller's, which the caller may not tell apart. */
+export const BUCKET_NOT_FOUND = 'Bucket not found.';
 /** What a refused save carries in `extensions.reason`. */
 export const TEST_FAILED_REASON = 'BUCKET_TEST_FAILED';
 
@@ -54,7 +55,7 @@ type BucketUpdateArgs = { [Field in keyof BucketInputArgs]?: BucketInputArgs[Fie
 function parseBucketId(id: string): string {
   const parsed = idSchema.safeParse(id);
   if (parsed.success === false) {
-    throw notFound(NOT_FOUND_MESSAGE);
+    throw notFound(BUCKET_NOT_FOUND);
   }
   return parsed.data;
 }
@@ -74,7 +75,7 @@ export async function ownBucket(ctx: Context, id: string): Promise<Bucket> {
     .from(buckets)
     .where(and(eq(buckets.id, parseBucketId(id)), eq(buckets.userId, userId)));
   if (row === undefined) {
-    throw notFound(NOT_FOUND_MESSAGE);
+    throw notFound(BUCKET_NOT_FOUND);
   }
   return row;
 }

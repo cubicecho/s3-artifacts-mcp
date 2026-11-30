@@ -1,9 +1,9 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { documents, documentTags, tags } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
-import { z } from 'zod';
 import { TAG_DEFAULTS } from '../core/defaults.ts';
 import { badInput, notFound } from '../core/errors.ts';
+import { distinctIds } from '../core/validation.ts';
 import { DOCUMENT_NOT_FOUND } from '../documents/rows.ts';
 import { ensureTagsNamed, findTagsNamed } from './names.ts';
 
@@ -16,23 +16,6 @@ import { ensureTagsNamed, findTagsNamed } from './names.ts';
 export const TAG_NOT_FOUND = 'Tag not found.';
 
 const { maxTagsPerCall, bulkMaxDocuments } = TAG_DEFAULTS;
-
-const idSchema = z.uuid();
-
-/**
- * The distinct ids of a list, or null when one is not a UUID and so names no row.
- *
- * @param ids - The ids as sent.
- * @returns The ids, each once.
- */
-function distinctIds(ids: readonly unknown[]): string[] | null {
-  const parsed = ids.map((id) => idSchema.safeParse(id));
-  const isMalformed = parsed.some((result) => result.success === false);
-  if (isMalformed) {
-    return null;
-  }
-  return [...new Set(parsed.flatMap((result) => (result.success ? [result.data] : [])))];
-}
 
 /**
  * Checks that every id names one of the owner's tags.
