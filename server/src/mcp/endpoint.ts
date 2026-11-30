@@ -1,6 +1,8 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
+import type { Bucket } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import express, { type Express, type Request, type Response } from 'express';
+import { bucketLimitOf, reachesBucket } from '../api-keys/bucket-limit.ts';
 import type { Auth } from '../auth/better-auth.ts';
 import { API_KEY_PREFIX } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
@@ -18,7 +20,7 @@ import { createMcpServer } from './tools.ts';
 // `/mcp`. A client authenticates with one of the owner's API keys, never a session: not a cookie, not a session
 // token, and SECURE_LOCAL_NET does not waive it, because the key is what says whose buckets these are. The key is
 // checked first, so a caller without one learns nothing about which slugs exist; then a slug that names no bucket
-// of the key's owner, and one whose MCP switch is off, answer the same 404.
+// of the key's owner, one whose MCP switch is off, and one outside the key's limit, answer the same 404.
 
 /** Where one bucket's endpoint is, by its slug. */
 export const MCP_ROUTE = '/mcp/b/:slug';
@@ -67,16 +69,36 @@ function keyOf(req: Request): string | undefined {
   return key?.startsWith(API_KEY_PREFIX) ? key : undefined;
 }
 
+/** A key that was checked. */
+interface VerifiedKey {
+  id: string;
+  /** Who it belongs to. */
+  userId: string;
+}
+
 /**
- * Who a key belongs to.
+ * Checks a key.
  *
  * @param auth - The auth instance, which checks the key and records its use.
  * @param key - The key as sent.
- * @returns The owner's id, or null for a key that is unknown, revoked or expired.
+ * @returns The key and its owner, or null for a key that is unknown, revoked or expired.
  */
-async function ownerOf(auth: Auth, key: string): Promise<string | null> {
+async function verifyKey(auth: Auth, key: string): Promise<VerifiedKey | null> {
   const { valid, key: verified } = await auth.api.verifyApiKey({ body: { key } });
-  return valid && verified ? verified.referenceId : null;
+  return valid && verified ? { id: verified.id, userId: verified.referenceId } : null;
+}
+
+/**
+ * The bucket a key may reach at an endpoint.
+ *
+ * @param db - The database.
+ * @param key - The key, already checked.
+ * @param slug - The endpoint's slug.
+ * @returns The bucket, or null when there is none to reach: `findMcpBucket`'s reasons, or the key's limit.
+ */
+async function reachableBucket(db: DB, key: VerifiedKey, slug: string): Promise<Bucket | null> {
+  const [bucket, limit] = await Promise.all([findMcpBucket(db, key.userId, slug), bucketLimitOf(db, key.id)]);
+  return bucket !== null && reachesBucket(limit, bucket.id) ? bucket : null;
 }
 
 /**
@@ -119,13 +141,14 @@ export function mountMcp(app: Express, deps: McpEndpointDeps): void {
       });
     },
     async (req, res) => {
-      const key = keyOf(req);
-      const userId = key === undefined ? null : await ownerOf(auth, key);
-      if (userId === null) {
+      const sent = keyOf(req);
+      const key = sent === undefined ? null : await verifyKey(auth, sent);
+      if (key === null) {
         refuse(res, HttpStatus.Unauthorized, UNAUTHORIZED_MESSAGE);
         return;
       }
-      const bucket = await findMcpBucket(db, userId, String(req.params.slug));
+      const { userId } = key;
+      const bucket = await reachableBucket(db, key, String(req.params.slug));
       if (bucket === null) {
         refuse(res, HttpStatus.NotFound, NOT_FOUND_MESSAGE);
         return;

@@ -287,8 +287,9 @@ bucket and not by this app.
 - **MCP reads**: text up to 256 KiB comes back as text, and an image or PDF up
   to 10 MiB as an embedded resource. Anything larger, or of another type, comes
   back as its details and a note.
-- **One owner per instance**, and API keys are not limited to some buckets: a
-  key reaches every bucket with MCP on.
+- **One owner per instance.** An API key reaches every bucket with MCP on, or
+  only the ones chosen when it was made. Its buckets cannot be changed later:
+  revoke it and make another.
 
 ## Configuration
 
@@ -395,8 +396,10 @@ buckets, tags, keys and links are untouched.
 - **Never set `SECURE_LOCAL_NET` or `EXPOSE_MAGIC_LINK` on a reachable
   instance.** They make an email address the whole credential.
 - **Treat an API key like a password**. Anyone holding it can
-  reach every bucket you shared over MCP, and write to the writable ones.
-  Revoke one in Settings → API keys.
+  reach every bucket you shared over MCP, or the ones it is limited to, and
+  write to the writable ones. Revoke one in Settings → API keys.
+- **Releases up to 2.0.0 ignore a key's bucket limit.** Before going back to one,
+  revoke your limited keys, or they reach every bucket you shared over MCP.
 - **A share link is a bearer URL.** Anyone who has it can open the file until it
   expires, at most 7 days, or until you revoke all of the document's links. It
   is stored encrypted, and shown only to you.

@@ -89,7 +89,7 @@ s3-artifacts-mcp/
 │       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
 │       ├── auth/            # better-auth (with the owner gate), owner, admin, rate-limit, resolvers
 │       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin)
-│       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys
+│       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys; bucket-limit (which buckets a key reaches)
 │       ├── buckets/         # presets, input (validation, slugs), test (the connection probe), sdl, resolvers
 │       ├── storage/         # storage (the Storage interface), s3 (one bucket), registry (all of them)
 │       ├── documents/       # keys, create, scan, rekey, upload (PUT stream in), download (GET stream out), content-url, sweep, sdl, resolvers
@@ -314,6 +314,14 @@ default of ten a day starves an agent). A key cannot mint its successor, and
 `SECURE_LOCAL_NET` never waives a key. A key reaches only the MCP endpoints; a
 session reaches only `/graphql` and `/api`.
 
+**A key may be limited to buckets, and an unreadable limit reaches none**
+(`api-keys/bucket-limit.ts`). The limit is the key's own `permissions`
+(`{"bucket": [ids]}`), in the insert that makes the key, so a limited key never
+exists without it; null is every bucket. Read it with `parseBucketLimit` from the
+column, never from better-auth's parsed copy, which answers null for a limit it
+cannot parse. A bucket outside the limit answers the 404 of an unknown slug. A
+deleted bucket stays in the limit and matches nothing, so a key never widens.
+
 **`SECURE_LOCAL_NET` makes an address the whole credential.** `requestSignIn`
 returns a live session for whatever address it is handed. It is for a LAN you
 control, and the boot warning says so.
@@ -515,8 +523,8 @@ easy to break:
   `x-api-key` or `Authorization: Bearer` and nothing else: not a cookie, not a
   session token, and `SECURE_LOCAL_NET` never waives it. Without a valid key
   every request is 401, so a stranger learns nothing about slugs. With one, an
-  unknown slug, another owner's bucket and a bucket with `mcp_enabled` off all
-  answer the same 404.
+  unknown slug, another owner's bucket, a bucket with `mcp_enabled` off and one
+  outside the key's limit all answer the same 404.
 - **One scope rule.** Every document an MCP tool reads goes through
   `inBucket` in `mcp/access.ts` (the key owner's rows in the endpoint's
   bucket). A document elsewhere answers the same `NO_SUCH_DOCUMENT` as a missing
@@ -670,7 +678,7 @@ node_modules` after.
 ## Later — see .agents/plan.md
 
 v1 is built. What it leaves out on purpose (more accounts, links through the
-app, moving documents, keys limited to buckets, link passwords) is listed under
+app, moving documents, link passwords) is listed under
 "Later" in the plan. When you build one, move its rules up into "Rules that
 carry weight" and the structure tree.
 

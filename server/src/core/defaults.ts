@@ -91,12 +91,15 @@ export interface ApiKeySettings {
   shownCharacters: number;
   /** The longest name a key may be given, in characters. */
   nameMaxLength: number;
+  /** The most buckets one key may be limited to. */
+  maxBuckets: number;
 }
 
 /** The shipped values of `ApiKeySettings`. */
 export const API_KEY_DEFAULTS: Readonly<ApiKeySettings> = Object.freeze({
   shownCharacters: 8,
   nameMaxLength: 60,
+  maxBuckets: 100,
 });
 
 /** Buckets: how they are tested and how many clients are kept built. */
