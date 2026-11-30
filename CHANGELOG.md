@@ -1,3 +1,9 @@
+## [2.1.1](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.1.0...v2.1.1) (2026-11-30)
+
+### Bug Fixes
+
+* **deps:** take the in-range dependency updates ([ad42fbb](https://github.com/cubicecho/s3-artifacts-mcp/commit/ad42fbbc3d0227499eb20ac188039c4e33231dfb))
+
 # [2.1.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.0.0...v2.1.0) (2026-11-30)
 
 ### Features
