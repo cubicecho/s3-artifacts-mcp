@@ -206,7 +206,7 @@ export function SsoSettings() {
             />
           )}
           {canAdd ? <PairSsoForm /> : null}
-          {setup && setup.canPair && hasRoom === false ? (
+          {setup?.canPair && hasRoom === false ? (
             <Alert
               variant="info"
               title={`${setup.maxProviders} providers are paired`}

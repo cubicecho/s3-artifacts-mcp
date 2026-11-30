@@ -88,7 +88,7 @@ s3-artifacts-mcp/
 │       ├── http/            # app (createApp), health, shutdown, static, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
 │       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
 │       ├── auth/            # better-auth (with the owner gate), owner, admin, rate-limit, resolvers
-│       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin) and the boot move from oidc_settings (migrate)
+│       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin)
 │       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys
 │       ├── buckets/         # presets, input (validation, slugs), test (the connection probe), sdl, resolvers
 │       ├── storage/         # storage (the Storage interface), s3 (one bucket), registry (all of them)
@@ -101,7 +101,7 @@ s3-artifacts-mcp/
 ├── db/
 │   ├── drizzle/             # Generated migrations (committed)
 │   └── src/
-│       ├── models/          # auth (better-auth's tables), users, sso-providers, oidc-settings (read only by the boot move), buckets, documents, share-links, app-settings, tags, document-tags
+│       ├── models/          # auth (better-auth's tables), users, sso-providers, buckets, documents, share-links, app-settings, tags, document-tags
 │       ├── schema.ts        # Every model
 │       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
 │       ├── defaults.ts      # DATABASE_DEFAULTS, APP_SETTINGS_DEFAULTS (the columns' defaults)
@@ -192,7 +192,7 @@ The rules are in `cubicecho_backend` → `schema.md`. What is particular here:
   must declare it too, or a variable will not typecheck against it.
 - **Tables kept out of the schema** are excluded in `build-schema.ts`:
   better-auth's (`sessions`, `accounts`, `verifications`, `apikeys`),
-  `sso_providers` and `oidc_settings`, which hold client secrets. A table with a secret column
+  and `sso_providers`, which holds client secrets. A table with a secret column
   excludes that column: `buckets.secret_access_key_enc` and `share_links.url_enc`.
   Mutations that return such a row build it with drizzle-graphql's
   `resolveSelection`, so the column cannot leak through a hand-written path.
@@ -301,11 +301,10 @@ stored. Rules that are easy to break:
   the provider sends one but has no option to refuse a token response without one (it
   reads userinfo instead, over the back channel). Don't add a workaround here; it
   belongs in the plugin or upstream.
-- **`oidc_settings` is read only by the boot move** (`sso/migrate.ts`): a pairing kept
-  the old way moves its client to the new callback at the provider (RFC 7592, on the
-  origin it was paired on) and becomes a provider row. A provider that refuses leaves
-  the instance to pair again; one that can't be reached keeps the row for the next
-  start. The table is dropped in a later release.
+- **There is no move from the old pairing table.** `oidc_settings` (one provider, signed
+  in through genericOAuth) was moved into `sso_providers` at boot by 1.6.0 and is dropped
+  since. Don't bring a move back: an instance upgrading from before 1.6.0 starts 1.6.0
+  once first, or pairs again.
 
 Details are in `cubicecho_backend` → `sso.md` and the plugin's README.
 

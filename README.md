@@ -139,6 +139,14 @@ compose -f docker-compose.quickstart.yml up -d`. Migrations run at boot. To
 stay on one release, set `S3AM_VERSION` (for example `1.3.0`) in the `.env`;
 it defaults to `latest`.
 
+**Upgrading from before 1.6.0 with a paired OIDC provider.** 1.6.0 moved the
+pairing to the providers table at its first start; later releases no longer
+do. Start 1.6.0 once (`S3AM_VERSION=1.6.0`; its log says "moved the paired OIDC
+provider") before going further. Otherwise, or if the provider could not be
+reached at that start, the pairing is lost: sign in with the magic link from the
+server log and paste a new setup URL in **Settings → Auth**. The old client is
+left at the provider; delete it there.
+
 Your documents live in the `s3am_rustfs` volume (or whichever buckets you add),
 and their metadata, tags and share links in `s3am_pgdata`. Back up both
 together. Before you give the instance a domain, read

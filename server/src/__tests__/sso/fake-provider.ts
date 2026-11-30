@@ -5,12 +5,12 @@ import express from 'express';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 // A stand-in for heautou (oidc-provider) on a loopback port: discovery, Dynamic Client Registration on an
-// initial access token (RFC 7591), reading, updating and deleting the client on its registration access token
-// (RFC 7592), and a code flow with a client secret in a Basic header, PKCE and a signed id token.
+// initial access token (RFC 7591), deleting the client (RFC 7592), and a code flow with a client secret in a
+// Basic header, PKCE and a signed id token.
 
 export const SETUP_TOKEN = 'iat-good';
 export const CLIENT_ID = 's3-artifacts-mcp';
-export const CLIENT_SECRET = 's3-artifacts-mcp-secret';
+const CLIENT_SECRET = 's3-artifacts-mcp-secret';
 export const REGISTRATION_TOKEN = 'rat-1';
 
 /** Who the provider signs in. */
@@ -31,13 +31,12 @@ export interface FakeProvider {
   answer: 'created' | 'badRedirect' | 'rateLimited';
   /** Each registration's body and `authorization` header. */
   registrations: { body: Record<string, unknown>; authorization: string | undefined }[];
-  /** The client's redirect URIs, as registration, RFC 7592 and the authorize step see them. */
+  /** The client's redirect URIs, as registration and the authorize step see them. */
   redirectUris: string[];
   /** Each delete's `authorization` header. */
   deletions: (string | undefined)[];
-  /** What deleting and updating the client answer. */
+  /** What deleting the client answers. */
   deleteStatus: number;
-  updateStatus: number;
   /** Who the next sign-in is. */
   profile: Profile;
   /** Plays the browser at the authorize endpoint: the code and state it would be sent back with. */
@@ -71,7 +70,6 @@ export async function startFakeProvider(): Promise<FakeProvider> {
     redirectUris: [],
     deletions: [],
     deleteStatus: 204,
-    updateStatus: 200,
     profile: { sub: 'u1', email: 'ada@example.com', name: 'Ada' },
     authorize(url) {
       const params = new URL(url).searchParams;
@@ -132,24 +130,6 @@ export async function startFakeProvider(): Promise<FakeProvider> {
     }
     fake.redirectUris = req.body.redirect_uris;
     res.status(201).json({ ...metadata(), client_secret: CLIENT_SECRET });
-  });
-  const isManager = (authorization: string | undefined) => authorization === `Bearer ${REGISTRATION_TOKEN}`;
-  app.get(`/oidc/reg/${CLIENT_ID}`, (req, res) => {
-    if (isManager(req.headers.authorization) === false) {
-      res.status(401).json({ error: 'invalid_token' });
-      return;
-    }
-    res.json(metadata());
-  });
-  app.put(`/oidc/reg/${CLIENT_ID}`, express.json(), (req, res) => {
-    if (isManager(req.headers.authorization) === false || fake.updateStatus !== 200) {
-      res
-        .status(isManager(req.headers.authorization) ? fake.updateStatus : 401)
-        .json({ error: 'invalid_client_metadata' });
-      return;
-    }
-    fake.redirectUris = req.body.redirect_uris;
-    res.json(metadata());
   });
   app.delete(`/oidc/reg/${CLIENT_ID}`, (req, res) => {
     fake.deletions.push(req.headers.authorization);

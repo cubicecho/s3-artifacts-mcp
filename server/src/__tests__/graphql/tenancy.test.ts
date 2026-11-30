@@ -216,7 +216,7 @@ describe('tenancy at runtime', () => {
     expect(error.code).toBe(ErrorCode.Unauthenticated);
   });
 
-  it.each(['sessions', 'accounts', 'verifications', 'apikeys', 'oidcSettings', 'ssoProviders'])(
+  it.each(['sessions', 'accounts', 'verifications', 'apikeys', 'ssoProviders'])(
     'keeps %s out of the schema',
     async (table) => {
       const result = await createClient(db, alice).run(`{ ${table} { id } }`);

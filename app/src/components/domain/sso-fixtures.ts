@@ -1,5 +1,6 @@
 import type { GraphQLError } from 'graphql';
 import { SsoSource } from '@/__generated__/graphql';
+import { MS_PER_HOUR, MS_PER_MINUTE } from '@/consts';
 
 // OIDC providers as the server answers them, and a mock server whose pairSso and unpairSso
 // really change them, for the login page's and Settings' stories. The mock executes against the
@@ -52,9 +53,9 @@ export const ENV_PROVIDER: SsoProviderFixture = {
 export const FULL = Array.from({ length: MAX_PROVIDERS }, (_, index) => pairedProvider(`provider-${index + 1}`));
 
 /** When the stories' setup window ends, while it is open: a while from now. */
-export const WINDOW_OPEN_UNTIL = new Date(Date.now() + 10 * 60_000).toISOString();
+export const WINDOW_OPEN_UNTIL = new Date(Date.now() + 10 * MS_PER_MINUTE).toISOString();
 /** When the stories' setup window ended, once it has closed. */
-export const WINDOW_CLOSED_AT = new Date(Date.now() - 60 * 60_000).toISOString();
+export const WINDOW_CLOSED_AT = new Date(Date.now() - MS_PER_HOUR).toISOString();
 
 /** Who is asking, which decides what the server lets them do and see. */
 export const SsoCaller = {
