@@ -1,3 +1,9 @@
+## [2.1.2](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.1.1...v2.1.2) (2026-11-30)
+
+### Bug Fixes
+
+* **deps:** update drizzle-graphql to 19 ([084d81c](https://github.com/cubicecho/s3-artifacts-mcp/commit/084d81c1c9e06bdd63ac33f36245937b1b7a8a75))
+
 ## [2.1.1](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.1.0...v2.1.1) (2026-11-30)
 
 ### Bug Fixes
