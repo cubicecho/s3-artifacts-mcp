@@ -1,3 +1,9 @@
+# [2.1.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.0.0...v2.1.0) (2026-11-30)
+
+### Features
+
+* limit API keys to chosen buckets ([d09aea8](https://github.com/cubicecho/s3-artifacts-mcp/commit/d09aea819d08879fa6a12445c34cd5873b74746e))
+
 # [2.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v1.6.0...v2.0.0) (2026-11-30)
 
 * feat(sso)!: drop the oidc_settings table and its boot move ([95531a4](https://github.com/cubicecho/s3-artifacts-mcp/commit/95531a4d08c17ee579c091a169ff6c85301cdb28))
