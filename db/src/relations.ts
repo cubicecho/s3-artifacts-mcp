@@ -20,8 +20,7 @@ export const relations = defineRelations(schema, (r) => ({
     user: r.one.users({ from: r.documents.userId, to: r.users.id, optional: false }),
     bucket: r.one.buckets({ from: r.documents.bucketId, to: r.buckets.id, optional: false }),
     shareLinks: r.many.shareLinks(),
-    // Through the links. drizzle-graphql 16 builds broken SQL for a relation filter through them, so filter on the
-    // tags a document answers, not with `where: { tags: … }`.
+    // Through the links, for reading and for filtering (`documents(where: { tags: … })`).
     tags: r.many.tags({
       from: r.documents.id.through(r.documentTags.documentId),
       to: r.tags.id.through(r.documentTags.tagId),

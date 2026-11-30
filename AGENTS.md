@@ -597,9 +597,9 @@ document and carries the owner's `user_id` like every table, so both have a
   transaction. A tag in both `add` and `remove` is `BAD_USER_INPUT`.
 - **Counts are generated.** `Tag.documentsAggregate(where: { status: { eq: ready } })`
   is how many documents carry a tag, through the `.through()` relation.
-  drizzle-graphql 16 builds broken SQL for a relation *filter* through it
-  (`documents(where: { tags: … })`), so nothing filters that way: the documents
-  list filters the tags the `Library` query already has.
+  A relation *filter* through it (`documents(where: { tags: … })`) works too, and
+  a test holds it to the owner's own tags, but the app has no use for one: the
+  documents list filters the tags the `Library` query already has.
 - **The documents list's filters are the URL** (`lib/document-filters.ts`):
   `?bucket=<slug>&tags=<id>,<id>&match=all&q=<title>&type=<content type>`. A
   filter back at "everything" leaves the URL, and an id or slug that names

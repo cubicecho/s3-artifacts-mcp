@@ -324,6 +324,28 @@ describe('tags', () => {
     });
   });
 
+  it('filters documents by their tags, and tags by their documents', async () => {
+    const tagged = await insertDocument('tagged');
+    await insertDocument('untagged');
+    const tagId = await createTag('Invoices');
+    await createTag('Unused');
+    await client().expectOk(SET, { documentId: tagged, tagIds: [tagId] });
+
+    const data = await client().expectOk(
+      `query ($tagId: UUID!) {
+        with: documents(where: { tags: { some: { id: { eq: $tagId } } } }) { title }
+        without: documents(where: { tags: { none: { id: { eq: $tagId } } } }) { title }
+        tags(where: { documents: { some: { title: { eq: "tagged" } } } }) { name }
+      }`,
+      { tagId },
+    );
+    expect(data).toEqual({
+      with: [{ title: 'tagged' }],
+      without: [{ title: 'untagged' }],
+      tags: [{ name: 'Invoices' }],
+    });
+  });
+
   it('shows the owner only their own tags and links, through every read', async () => {
     const mine = await createTag('mine');
     const theirs = (await other().expectOk(CREATE, { name: 'theirs' })).createTag.id;
@@ -338,5 +360,11 @@ describe('tags', () => {
       documentTags: [{ tagId: mine }],
       documents: [{ tags: [{ id: mine }] }],
     });
+    // Nor can a filter ask whether a tag the owner cannot see is there.
+    const probed = await client().expectOk(
+      'query ($id: UUID!) { documents(where: { tags: { some: { id: { eq: $id } } } }) { id } }',
+      { id: theirs },
+    );
+    expect(probed.documents).toEqual([]);
   });
 });
