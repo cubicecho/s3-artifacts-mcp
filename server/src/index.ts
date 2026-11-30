@@ -22,7 +22,6 @@ import { createSecretBox } from './core/secrets.ts';
 import { startUploadSweeper } from './documents/sweep.ts';
 import { createApp } from './http/app.ts';
 import { stopOnSignals } from './http/shutdown.ts';
-import { movePairing, PairingMove } from './sso/migrate.ts';
 import { createStorageRegistry } from './storage/registry.ts';
 
 export type { Context } from './core/context.ts';
@@ -55,20 +54,6 @@ try {
 // install. They are idempotent; a container restart is a no-op.
 await migrate(db, { migrationsFolder: join(__dirname, '../../db/drizzle') });
 
-// After migrate, and before the auth instance: a pairing kept the old way moves to the
-// providers table, so the pairing plugin trusts it from the first request.
-const pairing = await movePairing(db);
-if (pairing.move === PairingMove.Moved) {
-  console.log(`[sso] moved the paired OIDC provider to the providers table as "${pairing.providerId}"`);
-} else if (pairing.move === PairingMove.Dropped) {
-  console.warn(
-    `[sso] the paired OIDC provider could not be moved, so it is unpaired: ${pairing.reason} Pair it again.`,
-  );
-} else if (pairing.move === PairingMove.Deferred) {
-  console.warn(
-    `[sso] the paired OIDC provider could not be moved yet (${pairing.reason}); trying again at the next start.`,
-  );
-}
 const auth = createAuth(db, { startedAt });
 // Building the instance reads nothing. The pairing plugin reads the providers table at its first request,
 // so this one makes it now: a bad table stops the boot here, rather than surfacing on the first sign-in.

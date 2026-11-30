@@ -1,0 +1,79 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ead83d1e-c521-4f4f-beab-3e9f085ed6fc",
+  "prevIds": [
+    "eed1e40f-b805-4480-8f81-1928cf8319bf"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "oidc_settings"
+      ],
+      "writes": [
+        "s|tbl|public.oidc_settings",
+        "n|tbl|public.oidc_settings",
+        "e|tbl|public.oidc_settings",
+        "n|rel|public.oidc_settings",
+        "n|type|public.oidc_settings"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "tables\u0000[\"public\",\"oidc_settings\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"issuer\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"client_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"client_secret\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"client_auth\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"name\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"registration_access_token\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"registration_client_uri\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"oidc_settings\",\"updated_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "pks\u0000[\"public\",\"oidc_settings\",\"oidc_settings_pkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"oidc_settings\",\"oidc_settings_singleton\"]"
+    }
+  ]
+}
