@@ -72,7 +72,7 @@ embedding model:
 |---|---|
 | Frontend | React 19, Vite, react-router, Apollo Client 4 |
 | UI | Tailwind v4, cubeui (shadcn registry), TanStack Form |
-| API | graphql-yoga 5 on Express 5, drizzle-graphql generated schema + SDL extensions |
+| API | graphql-yoga 6 on Express 5, drizzle-graphql generated schema + SDL extensions |
 | Database | Drizzle 1.0.0-rc.5 + PostgreSQL (`postgres-js`); PGlite in tests |
 | Auth | better-auth (magic link, OIDC pairing, api-key plugin), `@cubicecho/graphql-better-auth` |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/lib-storage` (streamed multipart upload), `@aws-sdk/s3-request-presigner` (share links) |
