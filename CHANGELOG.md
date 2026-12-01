@@ -1,3 +1,9 @@
+## [2.2.1](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.2.0...v2.2.1) (2026-12-01)
+
+### Bug Fixes
+
+* answer missing and unreadable static files correctly ([43733a1](https://github.com/cubicecho/s3-artifacts-mcp/commit/43733a10b1a4920296b31642215f442e657aa77f)), closes [#20](https://github.com/cubicecho/s3-artifacts-mcp/issues/20) [#21](https://github.com/cubicecho/s3-artifacts-mcp/issues/21)
+
 # [2.2.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.1.2...v2.2.0) (2026-12-01)
 
 ### Features
