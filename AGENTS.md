@@ -49,6 +49,7 @@ As Engrafo, minus OCR, pgvector and the embedding model.
 | API | graphql-yoga 6 on Express 5, drizzle-graphql generated schema + SDL extensions |
 | Database | Drizzle `1.0.0-rc.5` + PostgreSQL (`postgres-js`); PGlite in tests only |
 | Auth | better-auth (magic link, api-key plugin), `@better-auth/sso` with `@cubicecho/better-auth-oidc-pairing` (OIDC providers paired from a setup URL) |
+| HTTP | `@cubicecho/server-kit/http`'s `createStaticHandler` serves the built client |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage` |
 | MCP | `@modelcontextprotocol/sdk`, stateless Streamable HTTP, hand-written tools |
 | Testing | Vitest (node on PGlite, dom), Storybook + Playwright |
@@ -85,7 +86,7 @@ s3-artifacts-mcp/
 │   └── src/
 │       ├── index.ts         # Boot only: preflight, wait for Postgres, migrate, createApp, listen, stop on a signal
 │       ├── core/            # config, defaults, wire, errors, postgres-errors, validation, context, preflight, limiter, preload-env, secrets
-│       ├── http/            # app (createApp), health, shutdown, static, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
+│       ├── http/            # app (createApp), health, shutdown, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
 │       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
 │       ├── auth/            # better-auth (with the owner gate), owner, admin, rate-limit, resolvers
 │       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin)
@@ -674,6 +675,13 @@ query; anything that adds or removes a bucket or document refetches it
 published, so `shadcn add` can update it. `biome.json` turns lint and format off
 there. The cubeui shells one level up are the same.
 
+**From `@cubicecho/server-kit`, only `/http`'s `createStaticHandler` is used.** It
+answers 404 for a hashed file that is gone (never `index.html`, which a cache
+would keep for a year) and 500 for a file it cannot read. `npm ls` reports PGlite
+0.3 as invalid for the kit's optional `^0.5` peer. Only the kit's `/testing` loads
+PGlite, so don't import `/testing` or `/db` (Postgres 18) before this repo moves
+to Postgres 18, and don't raise PGlite past the Postgres that production runs.
+
 **Images go to GHCR, and nowhere else.** The image is
 `ghcr.io/cubicecho/s3-artifacts-mcp`. The release workflow has no Docker Hub
 login or push, and every compose file and the README name the GHCR image. This
@@ -696,7 +704,8 @@ match that name; it needs a real bucket to have run, never an in-memory one.
 and drizzle-orm name vitest, drizzle-kit, PGlite and React as optional peers,
 which npm marks `devOptional` and keeps unless both kinds are omitted: about
 200 MB of build tools. The only optional-only packages in the lockfile are
-esbuild's, rolldown's and lightningcss's platform binaries. A runtime
+esbuild's, rolldown's and lightningcss's platform binaries, and
+`@escape.tech/graphql-armor-types`, which only the kit's `/graphql` could reach. A runtime
 dependency that needs an optional package would lose it here: check the
 lockfile before adding one, and `docker run --rm --entrypoint ls <image>
 node_modules` after.
