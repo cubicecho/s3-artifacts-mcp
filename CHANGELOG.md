@@ -1,3 +1,9 @@
+# [2.2.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.1.2...v2.2.0) (2026-12-01)
+
+### Features
+
+* move documents between buckets ([5086200](https://github.com/cubicecho/s3-artifacts-mcp/commit/5086200183eafcb69991871bde06ac9e429a15f2)), closes [#11](https://github.com/cubicecho/s3-artifacts-mcp/issues/11)
+
 ## [2.1.2](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.1.1...v2.1.2) (2026-11-30)
 
 ### Bug Fixes
