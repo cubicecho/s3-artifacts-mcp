@@ -16,7 +16,7 @@
     "studio": "drizzle-kit studio"
   },
   "dependencies": {
-    "@cubicecho/server-kit": "^0.5.0",
+    "@cubicecho/server-kit": "^0.8.0",
     "drizzle-orm": "1.0.0-rc.5",
     "postgres": "^3.4.9"
   },

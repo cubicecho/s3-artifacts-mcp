@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { GraphQLError } from 'graphql';
 import { Route, Routes } from 'react-router';
-import { expect, fn, userEvent, type within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, type within } from 'storybook/test';
 import {
   FULL,
   HEAUTOU,
   KEYCLOAK,
+  SETUP_CODE,
   SsoCaller,
   type SsoProviderFixture,
   ssoServer,
@@ -15,8 +16,8 @@ import { ROUTES } from '@/lib/routes';
 import { LoginPage } from './login';
 
 /**
- * The sign-in page, with no OIDC provider, one or several, and on a new instance inside and after
- * its setup window. `authConfig` and `ssoSetup` are answered by a mock server built from the real
+ * The sign-in page, with no OIDC provider, one or several, and setting up a new instance with a code, with open
+ * setup, and after that has closed. `authConfig` and `ssoSetup` are answered by a mock server built from the real
  * SDL, so a renamed field on `SsoProvider` fails here.
  */
 
@@ -25,9 +26,20 @@ function resolvers(providers: readonly SsoProviderFixture[] = []) {
   return ssoServer(providers, { caller: SsoCaller.Stranger });
 }
 
-/** A brand-new instance: no owner, inside the setup window, so anyone may pair, and pairing works. */
+/** A brand-new instance: no owner, and set up with the operator's code. */
 function newInstance(providers: readonly SsoProviderFixture[] = []) {
   return ssoServer(providers, { caller: SsoCaller.NewInstance });
+}
+
+/** Fills in the setup form, as its owner would. */
+async function fillSetup(canvas: ReturnType<typeof within>, { code = SETUP_CODE, again = EMAIL } = {}) {
+  const codeField = canvas.queryByRole('textbox', { name: /setup code/i });
+  if (codeField) {
+    await userEvent.type(codeField, code);
+  }
+  await userEvent.type(await canvas.findByRole('textbox', { name: /^email\b(?! again)/i }), EMAIL);
+  await userEvent.type(canvas.getByRole('textbox', { name: /email again/i }), again);
+  await userEvent.click(canvas.getByRole('button', { name: 'Set up' }));
 }
 
 const HEAUTOU_PATH = '/api/auth/oidc-pairing/sign-in/heautou';
@@ -151,28 +163,49 @@ export const ProviderGone: Story = {
   },
 };
 
-/** An instance that has its owner offers no setup tab, and no longer says the first account owns it. */
-export const NoSetupOnceInUse: Story = {
+/** No email and no provider: the page says how to get a link, and shows no form that could not work. */
+export const NoWayIn: Story = {
+  parameters: { apolloClient: { resolvers: ssoServer([], { caller: SsoCaller.Stranger, canEmail: false }) } },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByRole('textbox', { name: /email/i })).toBeInTheDocument();
-    await expect(canvas.queryByRole('tab', { name: 'Set up sign-in' })).toBeNull();
-    await expect(canvas.queryByText('This instance has no owner yet')).toBeNull();
+    await expect(await canvas.findByText('Sign in from another device')).toBeInTheDocument();
+    await expect(canvas.getByText(/recover\.ts/)).toBeInTheDocument();
+    await expect(canvas.queryByRole('textbox')).toBeNull();
   },
 };
 
-/** A new instance says, before anyone signs in, that whoever does first owns it. */
-export const NoOwnerYet: Story = {
-  parameters: { apolloClient: { resolvers: newInstance() } },
+/** A provider on an instance that cannot email: its button is the only way in. */
+export const ProviderOnly: Story = {
+  parameters: { apolloClient: { resolvers: ssoServer([HEAUTOU], { caller: SsoCaller.Stranger, canEmail: false }) } },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText('This instance has no owner yet')).toBeInTheDocument();
-    await expect(canvas.getByText(/The first account to sign in owns it/)).toBeInTheDocument();
+    await expect(await canvas.findByRole('link', { name: 'Sign in with heautou' })).toBeInTheDocument();
+    await expect(canvas.queryByText('or get a sign-in link by email')).toBeNull();
+    await expect(canvas.queryByRole('textbox')).toBeNull();
+  },
+};
+
+/** The server did not say how to sign in: the page says it could not ask, and shows no form. */
+export const OptionsFailed: Story = {
+  parameters: {
+    apolloClient: {
+      resolvers: {
+        Query: {
+          authConfig: () => {
+            throw new Error('The server is restarting');
+          },
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/The server is restarting/)).toBeInTheDocument();
+    await expect(canvas.queryByRole('textbox')).toBeNull();
+    await expect(canvas.queryByText('Sign in from another device')).toBeNull();
   },
 };
 
 /**
- * Someone else already owns the instance, and this address is not theirs. On a trusted network the
- * server refuses at once, with FORBIDDEN, and the page says what that means rather than that the
- * link could not be sent.
+ * Someone else already owns the instance, and this address is not theirs. The server refuses with
+ * FORBIDDEN, and the page says what that means rather than that the link could not be sent.
  */
 export const AlreadyOwned: Story = {
   parameters: {
@@ -211,67 +244,121 @@ export const ProviderRefusedOwner: Story = {
   },
 };
 
-/** A new instance: pair from the setup tab, and the provider's button is on the sign-in tab after. */
-export const SetUpNewInstance: Story = {
+/** A new instance: the code, the address twice, then a provider is offered and can be skipped. */
+export const SetUp: Story = {
   parameters: { apolloClient: { resolvers: newInstance() } },
   play: async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('tab', { name: 'Set up sign-in' }));
-    await expect(await canvas.findByText(/This page can pair providers until/)).toBeInTheDocument();
+    await expect(await canvas.findByRole('heading', { level: 1, name: /^Set up/ })).toBeInTheDocument();
+    await expect(canvas.getByText('The SETUP_CODE this server was started with.')).toBeInTheDocument();
+    await fillSetup(canvas);
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'You own this instance' })).toBeInTheDocument();
+    await expect(getToken()).toBe('a-new-session');
+    await expect(canvas.queryByRole('textbox', { name: /setup code/i })).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Skip for now' }));
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'The documents' })).toBeInTheDocument();
+  },
+};
+
+/** Pairing a provider right after: straight on to the documents. */
+export const SetUpThenPair: Story = {
+  parameters: { apolloClient: { resolvers: ssoServer([], { caller: SsoCaller.NewInstance, canEmail: false }) } },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('heading', { level: 1, name: /^Set up/ });
+    await fillSetup(canvas);
+    // With no email, skipping says how to get back in.
+    await expect(await canvas.findByText(/recover\.ts/)).toBeInTheDocument();
     await userEvent.type(
-      await canvas.findByRole('textbox', { name: /setup url/i }),
+      canvas.getByRole('textbox', { name: /setup url/i }),
+      'https://id.example.com/oidc#setup=abc&name=heautou',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Connect' }));
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'The documents' })).toBeInTheDocument();
+  },
+};
+
+/** The code the server made up: the field says it is in the log. */
+export const CodeInTheLog: Story = {
+  parameters: { apolloClient: { resolvers: ssoServer([], { caller: SsoCaller.NewWithLoggedCode }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/docker logs/)).toBeInTheDocument();
+  },
+};
+
+/** A wrong code: the server's words are shown, nobody is signed in, and the form stays filled in. */
+export const WrongCode: Story = {
+  parameters: { apolloClient: { resolvers: newInstance() } },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('textbox', { name: /setup code/i });
+    await fillSetup(canvas, { code: 'a-wrong-code' });
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('That is not the setup code.');
+    await expect(getToken()).toBeNull();
+    await expect(canvas.getByRole('textbox', { name: /email again/i })).toHaveValue(EMAIL);
+  },
+};
+
+/** The two addresses differ: said at the field, and nothing is asked of the server. */
+export const AddressesDiffer: Story = {
+  parameters: { apolloClient: { resolvers: newInstance() } },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('textbox', { name: /setup code/i });
+    await fillSetup(canvas, { again: 'archivst@example.com' });
+    await expect(await canvas.findByText('The two addresses differ')).toBeInTheDocument();
+    await expect(getToken()).toBeNull();
+  },
+};
+
+/** Open setup: no code, and a warning that anyone who can reach the page can do it. */
+export const OpenSetup: Story = {
+  parameters: { apolloClient: { resolvers: ssoServer([], { caller: SsoCaller.OpenSetup }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Anyone who can reach this page can set it up')).toBeInTheDocument();
+    await expect(canvas.queryByRole('textbox', { name: /setup code/i })).toBeNull();
+    await fillSetup(canvas);
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'You own this instance' })).toBeInTheDocument();
+  },
+};
+
+/** Open setup whose time is up: no form, and the page says how to open it again. */
+export const SetupClosed: Story = {
+  parameters: { apolloClient: { resolvers: ssoServer([], { caller: SsoCaller.SetupClosed }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Setup has closed')).toBeInTheDocument();
+    await expect(canvas.getByText(/Restart the server/)).toBeInTheDocument();
+    await expect(canvas.queryByRole('textbox')).toBeNull();
+  },
+};
+
+/** With a provider: paired with the code, and its button is on the first tab after. */
+export const SetUpWithAProvider: Story = {
+  parameters: { apolloClient: { resolvers: newInstance() } },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('tab', { name: 'With a provider' }));
+    await userEvent.type(await canvas.findByRole('textbox', { name: /setup code/i }), SETUP_CODE);
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: /setup url/i }),
       'https://id.example.com/oidc#setup=abc&name=heautou',
     );
     await userEvent.click(canvas.getByRole('button', { name: 'Connect' }));
     await expect(await canvas.findByText('Paired with heautou')).toBeInTheDocument();
-    await expect(await canvas.findByRole('link', { name: 'Sign in with heautou' })).toBeInTheDocument();
-  },
-};
-
-/** A new instance with one provider already: another can still be paired beside it, from the same tab. */
-export const SetUpAnotherProvider: Story = {
-  parameters: { apolloClient: { resolvers: newInstance([HEAUTOU]) } },
-  play: async ({ canvas }) => {
-    await expect(await canvas.findByRole('link', { name: 'Sign in with heautou' })).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole('tab', { name: 'Set up sign-in' }));
-    await userEvent.type(
-      await canvas.findByRole('textbox', { name: /setup url/i }),
-      'https://keycloak.example.com/oidc#setup=abc&name=keycloak',
+    await expect(await canvas.findByRole('link', { name: 'Sign in with heautou' })).toHaveAttribute(
+      'href',
+      HEAUTOU_PATH,
     );
-    await userEvent.click(canvas.getByRole('button', { name: 'Connect' }));
-    await expect(await canvas.findByText('Paired with keycloak')).toBeInTheDocument();
-    await expect(await canvas.findByRole('link', { name: 'Sign in with keycloak' })).toBeInTheDocument();
-    await expect(canvas.getByRole('link', { name: 'Sign in with heautou' })).toBeInTheDocument();
   },
 };
 
-/** A new instance with as many providers as it can have: nothing more to set up, so no setup tab. */
+/** A new instance with as many providers as it can have: nothing more to pair, so no tabs. */
 export const SetUpAtTheLimit: Story = {
   parameters: { apolloClient: { resolvers: newInstance(FULL) } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('link', { name: 'Sign in with provider-1' })).toBeInTheDocument();
-    await expect(canvas.queryByRole('tab', { name: 'Set up sign-in' })).toBeNull();
-  },
-};
-
-/**
- * A new instance whose setup window has closed: no setup tab, and the page says how to open it
- * again (a restart) or where else to pair (Settings, after signing in by the logged link).
- */
-export const SetupWindowClosed: Story = {
-  parameters: { apolloClient: { resolvers: ssoServer([], { caller: SsoCaller.WindowClosed }) } },
-  play: async ({ canvas }) => {
-    await expect(await canvas.findByText('Sign-in can no longer be set up here')).toBeInTheDocument();
-    await expect(canvas.getByText(/Restart the server to pair here again/)).toBeInTheDocument();
-    await expect(canvas.getByText(/sign in by link \(it is in the server log\)/)).toBeInTheDocument();
-    await expect(canvas.queryByRole('tab', { name: 'Set up sign-in' })).toBeNull();
-    // Still the form: signing in by link is how the owner gets to Settings.
-    await expect(canvas.getByRole('textbox', { name: /email/i })).toBeInTheDocument();
+    await waitFor(() => expect(canvas.queryByRole('tab', { name: 'With a provider' })).toBeNull());
   },
 };
 
 /** An address the browser can tell is not one: the form stays, and nothing is asked of the server. */
 export const InvalidAddress: Story = {
-  parameters: { apolloClient: { resolvers: signIn(() => ({ sent: true, magicLink: null, session: null })) } },
+  parameters: { apolloClient: { resolvers: signIn(() => true) } },
   play: async ({ canvas }) => {
     await requestLink(canvas, 'not-an-address');
     await expect(canvas.getByRole('textbox', { name: /email/i })).toBeInvalid();
@@ -282,54 +369,15 @@ export const InvalidAddress: Story = {
 
 /** The link is on its way: the page says where, and offers to start again with another address. */
 export const LinkSent: Story = {
-  parameters: { apolloClient: { resolvers: signIn(() => ({ sent: true, magicLink: null, session: null })) } },
+  parameters: { apolloClient: { resolvers: signIn(() => true) } },
   play: async ({ canvas }) => {
     await requestLink(canvas);
     await expect(await canvas.findByText(`We sent a sign-in link to ${EMAIL}.`)).toBeInTheDocument();
     await expect(canvas.getByText('Open the link in that email to finish signing in.')).toBeInTheDocument();
-    await expect(canvas.queryByRole('link', { name: 'Sign in now' })).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Use a different email' }));
     await expect(await canvas.findByRole('textbox', { name: /email/i })).toBeInTheDocument();
     await expect(signInRequests).toHaveBeenCalledOnce();
     await expect(signInRequests).toHaveBeenCalledWith(EMAIL);
-  },
-};
-
-/**
- * An instance that exposes its links hands this one back: followed on this origin, whatever
- * origin `APP_URL` gave it, so a development server sends the reader to Vite, not to itself.
- */
-export const LinkShown: Story = {
-  parameters: {
-    apolloClient: {
-      resolvers: signIn(() => ({
-        sent: true,
-        magicLink: 'http://localhost:3005/auth/verify?token=link-token',
-        session: null,
-      })),
-    },
-  },
-  play: async ({ canvas }) => {
-    await requestLink(canvas);
-    const link = await canvas.findByRole('link', { name: 'Sign in now' });
-    await expect(link).toHaveAttribute('href', `${ROUTES.verify}?token=link-token`);
-    await expect(
-      canvas.getByText('This instance exposes sign-in links, so you can skip the email.'),
-    ).toBeInTheDocument();
-  },
-};
-
-/** On a `SECURE_LOCAL_NET` instance the answer is a session: kept, and straight on to the documents. */
-export const SignedInDirectly: Story = {
-  parameters: {
-    apolloClient: {
-      resolvers: signIn(() => ({ sent: false, magicLink: null, session: { token: 'a-new-session' } })),
-    },
-  },
-  play: async ({ canvas }) => {
-    await requestLink(canvas);
-    await expect(await canvas.findByRole('heading', { level: 1, name: 'The documents' })).toBeInTheDocument();
-    await expect(getToken()).toBe('a-new-session');
   },
 };
 

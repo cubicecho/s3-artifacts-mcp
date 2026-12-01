@@ -42,9 +42,9 @@ the quickstart adds a RustFS to hold the files.
 - **MCP per bucket**: each bucket is its own endpoint, `/mcp/b/<slug>`, off
   until you turn it on in Settings → MCP and read-only until you make it
   writable. An agent connected to one bucket sees nothing else.
-- **One owner.** The first account to sign in owns the instance. Sign in with a
-  magic link (written to the server log) or an OIDC provider you pair from the
-  app. API keys, made in Settings, are what agents use.
+- **One owner.** Whoever sets the instance up owns it, with a setup code you
+  choose. After that, sign in through an OIDC provider you pair from the app, an
+  emailed link, or a link from a device that is signed in. API keys, made in Settings, are what agents use.
 
 ## Quickstart
 
@@ -66,6 +66,7 @@ curl -fsSLO https://raw.githubusercontent.com/cubicecho/s3-artifacts-mcp/main/do
 cat > .env <<EOF
 S3AM_HOST=nas.local
 BETTER_AUTH_SECRET=$(openssl rand -hex 32)
+SETUP_CODE=$(openssl rand -hex 16)
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 RUSTFS_PASSWORD=$(openssl rand -hex 24)
 EOF
@@ -74,25 +75,24 @@ docker compose -f docker-compose.quickstart.yml up -d --wait
 curl http://nas.local:3005/healthz          # {"ok":true,"version":"…"}
 ```
 
-The stack refuses to start until all four are set. Keep the `.env`: changing
+The stack refuses to start until all five are set. Keep the `.env`: changing
 `BETTER_AUTH_SECRET` later signs you out and makes the stored bucket secrets
 unreadable, and each bucket then asks for its secret again. If ports 3005, 9000
 or 9001 are taken on that machine, set `S3AM_PORT`, `RUSTFS_PORT` or
 `RUSTFS_CONSOLE_PORT` in the `.env`.
 
-**2. Sign in.** Open `http://nas.local:3005` and enter your email address.
-**The first account to sign in owns the instance**, and every other address is
-refused after that. There is no mail provider, so the sign-in link is written to
-the container log, on the line after `[auth] Magic link for you@…`:
+**2. Set it up.** Open `http://nas.local:3005`. Enter the setup code from your
+`.env` (`grep SETUP_CODE .env`) and your email address, and you are signed in.
+**Whoever sets an instance up owns it**, and every other address is refused after
+that. Or choose **With a provider** and paste a setup URL to sign in with OIDC
+instead: [Signing in with an OIDC provider](#signing-in-with-an-oidc-provider).
 
-```bash
-docker logs s3-artifacts-mcp
-```
+The code does nothing once there is an owner. On a network where nobody else can
+reach the port you can go without one: remove the `SETUP_CODE` line from the
+compose file, set `OPEN_SETUP=true`, and set it up within 15 minutes of starting.
 
-Open that link. On a network you control, `SECURE_LOCAL_NET=true` in the `.env`
-skips the link, and `EXPOSE_MAGIC_LINK=true` has the login page offer it (see
-[Configuration](#configuration) before using either). You can also sign in with
-an OIDC provider instead: [Signing in with an OIDC provider](#signing-in-with-an-oidc-provider).
+You are then offered a provider to pair. If you skip it, read
+[Signing in again](#signing-in-again) before you need to.
 
 **3. Add the bucket.** In **Settings → Buckets**, press **Add bucket** and fill
 it in for the RustFS in the stack:
@@ -139,6 +139,12 @@ compose -f docker-compose.quickstart.yml up -d`. Migrations run at boot. To
 stay on one release, set `S3AM_VERSION` (for example `1.3.0`) in the `.env`;
 it defaults to `latest`.
 
+**Upgrading to 4.0.0: sign-in.** `SECURE_LOCAL_NET` and `EXPOSE_MAGIC_LINK` are no
+longer read, and sign-in links are no longer written to the log. Sessions you have
+keep working. Before you sign out, pair a provider, set `SMTP_URL`, or know the
+recovery command ([Signing in again](#signing-in-again)). The quickstart file needs
+a `SETUP_CODE` in your `.env`; on an instance that has an owner it does nothing.
+
 **Upgrading to 3.0.0: Postgres 18.** 3.0.0 needs Postgres 18 or later, and 18
 cannot read a 17 database's files, so the database is moved once. Until you do,
 nothing is lost: the new app refuses an older Postgres before changing anything,
@@ -184,8 +190,9 @@ run the old compose file with `S3AM_VERSION` set to the release you had.
 pairing to the providers table at its first start; later releases no longer
 do. Start 1.6.0 once (`S3AM_VERSION=1.6.0`; its log says "moved the paired OIDC
 provider") before going further. Otherwise, or if the provider could not be
-reached at that start, the pairing is lost: sign in with the magic link from the
-server log and paste a new setup URL in **Settings → Auth**. The old client is
+reached at that start, the pairing is lost: sign in with a link from the recovery
+command ([Signing in again](#signing-in-again)) and paste a new setup URL in
+**Settings → Auth**. The old client is
 left at the provider; delete it there.
 
 Your documents live in the `s3am_rustfs` volume (or whichever buckets you add),
@@ -348,13 +355,15 @@ share-link defaults, OIDC) is set in the app.
 | `APP_URL` | the request's own address | Where people reach the app. Sign-in links and the OIDC redirect URI are built from it. |
 | `PORT` | `3005` | Port the server listens on. |
 | `TRUST_PROXY` | `false` | Which proxy hops may set `X-Forwarded-For`: a hop count (`1`) or a subnet list. |
-| `SECURE_LOCAL_NET` | `false` | `true` on a network with nothing hostile on it: an address alone signs you in, with no link to fetch. |
-| `EXPOSE_MAGIC_LINK` | `false` | `true` returns the sign-in link to the login page in production, as development always does, instead of only logging it. Private networks only. |
+| `SETUP_CODE` | one made up at each start, and logged | The code an instance with no owner is set up with. At least 16 characters. |
+| `OPEN_SETUP` | `false` | `true` lets anyone who can reach an instance with no owner set it up, for 15 minutes after it starts. `SETUP_CODE` wins over it. |
+| `SMTP_URL` | — | Where sign-in links are emailed through, such as `smtps://user:password@mail.example.com:465`. Unset, no links are emailed. Needs `APP_URL`. |
+| `SMTP_FROM` | `s3-artifacts-mcp@` the host of `APP_URL` | Who sign-in links are from. |
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long boot waits for Postgres before giving up. |
 
 - **`APP_URL`**: unset, each request uses the address the browser came in on.
-  The quickstart sets it to `http://S3AM_HOST:S3AM_PORT`, because a sign-in link
-  is read from the log, where there is no request to take an address from.
+  The quickstart sets it to `http://S3AM_HOST:S3AM_PORT`. Emailed links need it:
+  without it, a link would point wherever the request that asked for it said.
   Behind a reverse proxy, set it to the address people type
   (`https://docs.example.com`). It has nothing to do with share links: see
   [Where share links and uploads go](#where-share-links-and-uploads-go).
@@ -363,11 +372,12 @@ share-link defaults, OIDC) is set in the app.
   proxy's address and its budget; set it to the number of proxies (usually `1`).
   Never set it to `true` or a hop count on a port the internet reaches directly,
   or any client can choose its own address by sending the header.
-- **`SECURE_LOCAL_NET` and `EXPOSE_MAGIC_LINK`** both make an email address
-  enough to sign in, the first with no link at all and the second by handing the
-  link to whoever asks. Neither is wrong on a LAN you control, and both are
-  wrong the moment the port is reachable from anywhere you don't. Neither ever
-  waives an API key on the MCP endpoints.
+- **`OPEN_SETUP`**: whoever gets there first owns the instance, so it is for a
+  network where nobody else can reach the port. The server refuses to start with
+  it and a public `APP_URL`. It does nothing once there is an owner, and never
+  signs anyone in to an account that exists.
+- **`SMTP_URL`**: uses the optional package nodemailer, which the image includes.
+  From source, `npm install` installs it unless you pass `--omit=optional`.
 
 Sessions are always kept in Postgres, so a restart signs nobody out.
 
@@ -388,19 +398,11 @@ server:
 ### Signing in with an OIDC provider
 
 With a provider that supports Dynamic Client Registration, such as heautou,
-make a setup URL there and paste it into the app: on a new instance, the login
-page's **Set up sign-in** tab; after that, **Settings → Auth**. The login
-page shows "Sign in with …" at once, with no restart. Up to five providers can
-be paired side by side, one button each. Unpairing one removes its button and
-deletes its client at the provider. The owner can still sign in with a magic
-link.
-
-**The login page's setup tab is open for 15 minutes after the server starts,**
-and only while nobody owns the instance, so a stranger who finds an unclaimed
-instance later can't point its sign-in at a provider of their own. Once it has
-closed, the login page says so: restart the server to pair from there again, or
-sign in with the magic link from the server log and pair from **Settings →
-Auth**, where the owner can pair at any time.
+make a setup URL there and paste it into the app: on a new instance, the setup
+page's **With a provider** tab, with the setup code; after that, **Settings →
+Auth**. The login page shows "Sign in with …" at once, with no restart. Up to
+five providers can be paired side by side, one button each. Unpairing one removes
+its button and deletes its client at the provider.
 
 Every paired provider can sign in as any address it vouches for, so pair only
 providers you trust. A new account takes the provider's `name`, else its
@@ -414,11 +416,28 @@ option to refuse that.
 There is no way to configure OIDC from the environment. Pairing is the only
 path.
 
-### Recovering the owner
+### Signing in again
 
-There is no UI for this, on purpose. If you no longer know the owner's address,
-or the paired providers are gone, change the address in the database and sign in
-with a magic link to the new one. With the quickstart:
+A session lasts 30 days from when it was last used. After that, or on another
+device:
+
+- **A provider** you paired: its button is on the login page.
+- **An emailed link**, when `SMTP_URL` is set.
+- **A device that is signed in**: **Settings → Auth → Make a sign-in link** shows a
+  link and a QR code. It works once, for 15 minutes. Whoever opens it is signed in
+  as you.
+- **The recovery command**, when none of those is left. It prints a link that works
+  once, and needs access to the server:
+
+  ```bash
+  docker exec s3-artifacts-mcp node server/src/recover.ts
+  ```
+
+  From source, with the same environment as the server, it is `npm run recover`.
+
+A mistyped address can be changed in **Settings → Auth** until an emailed link or a
+provider verifies it. After that, or if you can't get in to change it, change it in
+the database. With the quickstart:
 
 ```bash
 docker exec -it s3-artifacts-mcp-postgres psql -U s3am -d s3am
@@ -426,20 +445,20 @@ docker exec -it s3-artifacts-mcp-postgres psql -U s3am -d s3am
 
 ```sql
 SELECT id, email FROM users;                      -- there is one row
-UPDATE users SET email = 'you@example.com';
+UPDATE users SET email = 'you@example.com', email_verified = false;
 DELETE FROM sso_providers;                        -- only if the providers are gone
 ```
 
-Elsewhere, run the same with `psql "$DATABASE_URL"`. Then sign in as
-`you@example.com` and take the link from the log. The owner's documents,
-buckets, tags, keys and links are untouched.
+Then use the recovery command. The owner's documents, buckets, tags, keys and links
+are untouched.
 
 ## Before you expose it
 
 - **Put it behind a reverse proxy with TLS**, set `APP_URL` to its address and
   `TRUST_PROXY` to the number of proxies in front.
-- **Never set `SECURE_LOCAL_NET` or `EXPOSE_MAGIC_LINK` on a reachable
-  instance.** They make an email address the whole credential.
+- **Set it up before it is reachable**, or with a `SETUP_CODE` and without
+  `OPEN_SETUP`. An empty database is a new instance, so resetting it opens setup
+  again.
 - **Treat an API key like a password**. Anyone holding it can
   reach every bucket you shared over MCP, or the ones it is limited to, and
   write to the writable ones. Revoke one in Settings → API keys.
@@ -490,8 +509,9 @@ npm run dev            # API on 3005, Vite dev server on 3001
 ```
 
 Open <http://localhost:3001>. The dev server proxies `/graphql`, `/api`, `/mcp`
-and the OIDC routes to the API, and outside production the magic link comes back in the
-response, so the login page offers it as a link. Add the dev bucket in
+and the OIDC routes to the API. `.env.example` sets `OPEN_SETUP=true`, so set it up
+with any address within 15 minutes of starting; later, `npm run recover` prints a
+sign-in link. Add the dev bucket in
 Settings → Buckets: RustFS, endpoint `http://localhost:9010`, bucket
 `artifacts`, access key `s3am`, secret `s3am-dev-secret`.
 

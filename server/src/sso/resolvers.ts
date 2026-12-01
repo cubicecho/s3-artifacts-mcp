@@ -5,9 +5,11 @@ import {
   ProviderSource,
   type ProviderSummary,
 } from '@cubicecho/better-auth-oidc-pairing';
+import { setupRefused } from '@cubicecho/server-kit/auth';
 import { isAPIError } from 'better-auth/api';
 import { assertObjectType, extendSchema, type GraphQLSchema, parse } from 'graphql';
 import { hasOwner } from '../auth/owner.ts';
+import { AuthFlow, throttle } from '../auth/throttle.ts';
 import type { Context } from '../core/context.ts';
 import { AUTH_DEFAULTS } from '../core/defaults.ts';
 import { ErrorCode, withCode } from '../core/errors.ts';
@@ -21,8 +23,7 @@ import { SSO_CALLBACK_PATH } from '../http/sso.ts';
 // `AUTH_DEFAULTS.oidcMaxProviders`.
 //
 // Who may pair is `mayChangeSignIn` (auth/owner.ts), which the plugin asks: the
-// owner at any time, or anyone while the instance has no owner, but only within
-// the setup window that opens when the server starts.
+// owner at any time, or while the instance has no owner, whoever may set it up.
 //
 // Pairing is the only way to configure a provider: there is no environment override.
 
@@ -52,17 +53,12 @@ const SSO_SDL = parse(`
   type SsoSetup {
     providers: [SsoProviderSetup!]!
     """
-    Whether the caller may pair and unpair providers: the owner, or anyone while the instance has no owner
-    and the setup window is open. False with no owner means the window has closed.
+    Whether the caller may pair and unpair providers: the owner, or anyone while the instance has no owner and
+    setup is open without a code. While it needs one, pairSso takes it.
     """
     canPair: Boolean!
     "How many providers may be paired at once."
     maxProviders: Int!
-    """
-    While the instance has no owner: when pairing from the login page stops being allowed, a fixed time
-    after the server started. Null once there is an owner, who may pair at any time.
-    """
-    setupWindowEndsAt: DateTime
   }
 
   extend type Query {
@@ -73,12 +69,12 @@ const SSO_SDL = parse(`
   extend type Mutation {
     """
     Pairs with the provider a setup URL names (\`<issuer>#setup=<token>&name=<name>\`), beside any already
-    paired. Who may: see \`SsoSetup.canPair\`; FORBIDDEN otherwise, with \`extensions.reason\`
-    SETUP_WINDOW_CLOSED when the instance has no owner and the window has closed. CONFLICT with reason
+    paired. Who may: the owner, or while the instance has no owner whoever may set it up; FORBIDDEN otherwise,
+    with \`extensions.reason\` WRONG_SETUP_CODE or SETUP_WINDOW_CLOSED when it has no owner. CONFLICT with reason
     ALREADY_PAIRED for an issuer paired already, or TOO_MANY_PROVIDERS at \`maxProviders\`. BAD_USER_INPUT or
     TOO_MANY_REQUESTS, with the pairing failure as \`extensions.reason\`, when the provider would not pair.
     """
-    pairSso(setupUrl: String!): SsoSetup!
+    pairSso(setupUrl: String!, setupCode: String): SsoSetup!
     """
     Deletes a provider's client at the provider and stops offering it on the login page. Same rule as
     pairSso. NOT_FOUND for an id no provider has; FORBIDDEN with reason SET_BY_ENVIRONMENT for the
@@ -95,9 +91,6 @@ export const SsoSource = {
 } as const;
 /** One of the values in `SsoSource`. */
 export type SsoSource = (typeof SsoSource)[keyof typeof SsoSource];
-
-/** `extensions.reason` on a FORBIDDEN pairing when the instance has no owner and the setup window has closed. */
-export const SETUP_WINDOW_CLOSED = 'SETUP_WINDOW_CLOSED';
 
 /** The plugin's sources, as the GraphQL enum names them. */
 const SOURCES: Record<ProviderSource, SsoSource> = {
@@ -122,13 +115,8 @@ const REFUSAL_CODES: Partial<Record<string, ErrorCode>> = {
   [OidcPairingErrorCode.SetByEnvironment]: ErrorCode.Forbidden,
 };
 
-/** What a caller turned away is told while the instance has an owner. */
+/** What a caller turned away is told once the instance has an owner. */
 const OWNER_ONLY = 'Only the owner can change how people sign in.';
-/** What a caller turned away is told when the instance has no owner and the setup window has closed. */
-const WINDOW_CLOSED =
-  'Sign-in can be set up here only in the first minutes after the server starts. Restart the server to pair ' +
-  'from this page, or sign in by link (it is in the server log) and pair from Settings.';
-
 /**
  * Lists the providers, and whether the caller may change them.
  *
@@ -143,7 +131,7 @@ export async function listProviders(ctx: Context): Promise<{ canPair: boolean; p
  * Answers `SsoSetup` for the caller.
  *
  * @param ctx - The request.
- * @returns The providers, whether the caller may change them, and the setup window while there is no owner.
+ * @returns The providers, and whether the caller may change them.
  */
 async function ssoSetup(ctx: Context) {
   const { canPair, providers } = await listProviders(ctx);
@@ -158,7 +146,6 @@ async function ssoSetup(ctx: Context) {
     })),
     canPair,
     maxProviders: AUTH_DEFAULTS.oidcMaxProviders,
-    setupWindowEndsAt: (await hasOwner(ctx.db)) ? null : ctx.auth.setupWindow.endsAt,
   };
 }
 
@@ -167,23 +154,22 @@ async function ssoSetup(ctx: Context) {
  *
  * @param ctx - The request.
  * @param error - What the plugin threw.
+ * @param [code] - The setup code the caller gave.
  * @returns The error to throw.
  */
-async function pairingError(ctx: Context, error: unknown): Promise<unknown> {
+async function pairingError(ctx: Context, error: unknown, code: string | null = null): Promise<unknown> {
   if (isAPIError(error) === false) {
     return error;
   }
   const reason = typeof error.body?.code === 'string' ? error.body.code : undefined;
   const message = error.body?.message ?? error.message;
   if (reason === OidcPairingErrorCode.NotAllowed) {
-    // With no owner, the only caller turned away is one who came after the window closed.
-    return (await hasOwner(ctx.db))
-      ? withCode(OWNER_ONLY, ErrorCode.Forbidden, { reason })
-      : withCode(WINDOW_CLOSED, ErrorCode.Forbidden, { reason: SETUP_WINDOW_CLOSED });
+    const refusal = (await hasOwner(ctx.db)) ? null : ctx.auth.setupGate.refusal(code);
+    return refusal === null ? withCode(OWNER_ONLY, ErrorCode.Forbidden, { reason }) : setupRefused(refusal);
   }
-  const code = reason === undefined ? undefined : REFUSAL_CODES[reason];
-  if (code !== undefined) {
-    return withCode(message, code, { reason });
+  const refusalCode = reason === undefined ? undefined : REFUSAL_CODES[reason];
+  if (refusalCode !== undefined) {
+    return withCode(message, refusalCode, { reason });
   }
   if (reason !== undefined && PAIRING_FAILURES.includes(reason)) {
     const isRateLimited = reason === PairingFailure.RateLimited;
@@ -205,17 +191,28 @@ export function applySsoExtension(schema: GraphQLSchema): GraphQLSchema {
 
   queries.ssoSetup.resolve = (_parent: unknown, _args: unknown, context: Context) => ssoSetup(context);
 
-  mutations.pairSso.resolve = async (_parent: unknown, args: { setupUrl: string }, context: Context) => {
-    try {
-      // The redirect URI it registers is on the address the caller used, as the plugin reads it from these.
-      await context.auth.api.pairOidcProvider({
-        body: { setupUrl: args.setupUrl.trim() },
-        headers: forwardedHeaders(context.origin, context.headers),
-      });
-    } catch (error) {
-      throw await pairingError(context, error);
+  mutations.pairSso.resolve = async (
+    _parent: unknown,
+    args: { setupUrl: string; setupCode?: string | null },
+    context: Context,
+  ) => {
+    const code = args.setupCode ?? null;
+    // Signed out, this is another place to guess the setup code, so it shares setUp's budget.
+    if (context.userId === null) {
+      throttle(context, AuthFlow.SetUp);
     }
-    return ssoSetup(context);
+    return context.auth.setupGate.as(code, async () => {
+      try {
+        // The redirect URI it registers is on the address the caller used, as the plugin reads it from these.
+        await context.auth.api.pairOidcProvider({
+          body: { setupUrl: args.setupUrl.trim() },
+          headers: forwardedHeaders(context.origin, context.headers),
+        });
+      } catch (error) {
+        throw await pairingError(context, error, code);
+      }
+      return ssoSetup(context);
+    });
   };
 
   mutations.unpairSso.resolve = async (_parent: unknown, args: { providerId: string }, context: Context) => {

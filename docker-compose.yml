@@ -7,7 +7,8 @@
 #   RUSTFS_PASSWORD     openssl rand -hex 24
 #
 # Optional: POSTGRES_PASSWORD, APP_URL, PORT (3005), RUSTFS_PORT (9000),
-# RUSTFS_CONSOLE_PORT (9001), SECURE_LOCAL_NET, EXPOSE_MAGIC_LINK, TRUST_PROXY.
+# RUSTFS_CONSOLE_PORT (9001), SETUP_CODE, OPEN_SETUP, SMTP_URL, SMTP_FROM,
+# TRUST_PROXY. With no SETUP_CODE, the code to set it up with is in the log.
 #
 # The app reads no bucket from the environment. Once you are signed in, add the
 # RustFS bucket in Settings → Buckets:
@@ -38,8 +39,10 @@ services:
       DATABASE_URL: postgres://s3am:${POSTGRES_PASSWORD:-s3am}@postgres:5432/s3am
       # Empty: links and the OIDC redirect URI use the address the browser came in on.
       APP_URL: ${APP_URL:-}
-      SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-false}
-      EXPOSE_MAGIC_LINK: ${EXPOSE_MAGIC_LINK:-false}
+      SETUP_CODE: ${SETUP_CODE:-}
+      OPEN_SETUP: ${OPEN_SETUP:-false}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       NODE_ENV: production
       PORT: 3005

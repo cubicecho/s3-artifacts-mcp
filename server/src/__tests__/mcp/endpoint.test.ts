@@ -261,8 +261,8 @@ describe('/mcp/b/:slug', () => {
       expect((await post(SLUG.writable, { cookie })).status).toBe(HttpStatus.Unauthorized);
     });
 
-    it('a request with no key on a trusted network', async () => {
-      vi.stubEnv('SECURE_LOCAL_NET', 'true');
+    it('a request with no key on an instance open to being set up', async () => {
+      vi.stubEnv('OPEN_SETUP', 'true');
       expect((await post(SLUG.writable, {})).status).toBe(HttpStatus.Unauthorized);
     });
 

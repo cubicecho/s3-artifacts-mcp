@@ -1,29 +1,48 @@
 import * as dbSchema from '@cubicecho/s3-artifacts-mcp-db/schema';
+import {
+  asSetupRefusal,
+  claimInstance,
+  createSignInLink,
+  SetupRefusal,
+  sendsMagicLinks,
+  setupRefused,
+  spendSignInLink,
+} from '@cubicecho/server-kit/auth';
 import { eq } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLSchema, parse } from 'graphql';
 import { z } from 'zod';
-import { magicLinkExposed, magicLinkRequired } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { badInput, forbidden, requireAuth, unauthenticated } from '../core/errors.ts';
 import { ssoSignInPath } from '../http/sso.ts';
 import { listProviders } from '../sso/resolvers.ts';
 import { requestMagicLink } from './better-auth.ts';
 import { hasOwner, OWNER_EXISTS_CODE, OWNER_EXISTS_MESSAGE } from './owner.ts';
+import { AuthFlow, throttle } from './throttle.ts';
 
 const AUTH_SDL = parse(`
   "How this instance signs people in, so the client can render the right form."
   type AuthConfig {
-    "Whether an address alone signs in, with no link to follow."
-    secureLocalNet: Boolean!
-    "Whether signing in means following a link."
+    "Whether this instance can email sign-in links."
     magicLink: Boolean!
     "The OIDC providers to sign in with, one login button each. Empty when there are none."
     ssoProviders: [SsoProvider!]!
     """
-    Whether someone owns this instance yet. False on a fresh instance, where the first account to
-    sign in becomes its owner; after that every other address is refused (FORBIDDEN).
+    Whether someone owns this instance yet. False on a new instance, which \`setUp\` gives its owner; after that
+    every other address is refused (FORBIDDEN).
     """
     hasOwner: Boolean!
+    "While the instance has no owner: how it is set up. Null once it has one."
+    setup: InstanceSetup
+  }
+
+  "How an instance with no owner is set up."
+  type InstanceSetup {
+    "Whether setting it up needs a code: the operator's SETUP_CODE, or the one in the server's log."
+    needsCode: Boolean!
+    "Whether the code is the one the server made up, so it is in its log."
+    codeIsInLog: Boolean!
+    "When setup without a code closes, until the server's next start. Null when a code is needed."
+    endsAt: DateTime
   }
 
   "An OpenID Connect provider the login page offers."
@@ -42,15 +61,11 @@ const AUTH_SDL = parse(`
     user: User!
   }
 
-  """
-  The outcome of a sign-in request. Where no link is required there is none to
-  follow, so a live session comes back at once and \`sent\` is false. Otherwise
-  \`magicLink\` is filled in only where exposing it is enabled.
-  """
-  type SignInResult {
-    sent: Boolean!
-    session: AuthSession
-    magicLink: String
+  "A link that signs its user in on another device, once."
+  type SignInLink {
+    "Shown once. The link is the app's /auth/link with this as its fragment: #token=<token>."
+    token: String!
+    expiresAt: DateTime!
   }
 
   extend type Query {
@@ -61,10 +76,22 @@ const AUTH_SDL = parse(`
 
   extend type Mutation {
     """
-    Sends a sign-in link, or where none is required signs straight in and returns a session.
-    FORBIDDEN when the instance has an owner and this is not their address.
+    Makes an instance's owner and signs them in. The address is not verified, and can be changed until it is.
+    FORBIDDEN with \`extensions.reason\` WRONG_SETUP_CODE, or SETUP_WINDOW_CLOSED when setup without a code has
+    closed; CONFLICT with ALREADY_SET_UP or SETUP_IN_PROGRESS.
     """
-    requestSignIn(email: String!): SignInResult!
+    setUp(email: String!, code: String): AuthSession!
+    """
+    Emails a sign-in link. BAD_USER_INPUT where the instance cannot email, FORBIDDEN when the instance has an owner
+    and this is not their address, or with reason SETUP_REQUIRED when it has none.
+    """
+    requestSignIn(email: String!): Boolean!
+    "Makes a link that signs the caller in on another device. From a session only."
+    createSignInLink: SignInLink!
+    "Signs in with a link from createSignInLink or the recovery command, and uses it up."
+    spendSignInLink(token: String!): AuthSession!
+    "Changes the caller's address while nothing has verified it. BAD_USER_INPUT once something has."
+    changeEmail(email: String!): User!
     verifyMagicLink(token: String!): AuthSession!
     "The last leg of an OIDC sign-in: the one-time token the callback put on /auth/sso, for a session."
     verifyOneTimeToken(token: String!): AuthSession!
@@ -73,34 +100,9 @@ const AUTH_SDL = parse(`
   }
 `);
 
-/** The auth mutations that are rate limited. Each has its own budget. */
-export const AuthFlow = {
-  RequestSignIn: 'requestSignIn',
-  VerifyMagicLink: 'verifyMagicLink',
-  VerifyOneTimeToken: 'verifyOneTimeToken',
-} as const;
-/** One of the flows in `AuthFlow`. */
-export type AuthFlow = (typeof AuthFlow)[keyof typeof AuthFlow];
-
-/** Where a user made without a link came from, as better-auth's `validateUserInfo` gate sees it. */
-const LOCAL_NET_SOURCE = { method: 'secure-local-net' };
-
-/**
- * Counts one attempt at an auth flow, by client address and by account.
- *
- * Two keys, because the two attacks differ: the address key stops one client
- * spraying many accounts, and the email key stops many clients burying one
- * address in sign-in links.
- *
- * @throws A TOO_MANY_REQUESTS error when the address or the account is over its budget.
- */
-function throttle(ctx: Context, flow: AuthFlow, email?: string): void {
-  const keys = [`${flow}:ip:${ctx.ip}`];
-  if (email !== undefined) {
-    keys.push(`${flow}:email:${email.trim().toLowerCase()}`);
-  }
-  ctx.limiter.hit(...keys);
-}
+/** What an instance with no way to email a link says when asked for one. */
+const CANNOT_EMAIL =
+  'This instance cannot email sign-in links. Use a provider, a link from a device that is signed in, or ask whoever runs it.';
 
 function normalizeEmail(email: string): string {
   const parsed = z.email().safeParse(email.trim().toLowerCase());
@@ -162,23 +164,8 @@ async function refuseNewAddressOnOwnedInstance(ctx: Context, email: string): Pro
 }
 
 /**
- * Opens a session for an address with no link to follow, creating the account on first use. Only
- * the first address gets one: after that the owner gate refuses every other.
- */
-async function signInDirectly(ctx: Context, email: string): Promise<{ token: string; userId: string }> {
-  const internal = (await ctx.auth.$context).internalAdapter;
-  const existing = await internal.findUserByEmail(email);
-  const [localPart = email] = email.split('@');
-  // Unverified, so a later sign-in by link verifies this same row.
-  const user =
-    existing?.user ?? (await internal.createUser({ email, name: localPart, emailVerified: false }, LOCAL_NET_SOURCE));
-  const session = await internal.createSession(user.id);
-  return { token: session.token, userId: user.id };
-}
-
-/**
- * Adds the sign-in fields to the schema: `me`, `authConfig`, `requestSignIn`, `verifyMagicLink`,
- * `verifyOneTimeToken` and `signOut`.
+ * Adds the sign-in fields to the schema: `me`, `authConfig`, `setUp`, `requestSignIn`,
+ * `verifyMagicLink`, `createSignInLink`, `spendSignInLink`, `changeEmail`, `verifyOneTimeToken` and `signOut`.
  *
  * @param schema - The generated schema, which must already have a Mutation type.
  * @returns The extended schema.
@@ -197,36 +184,77 @@ export function applyAuthExtension(schema: GraphQLSchema): GraphQLSchema {
 
   queries.authConfig.resolve = async (_parent: unknown, _args: unknown, context: Context) => {
     const { providers } = await listProviders(context);
+    const { setupGate } = context.auth;
+    const isOwned = await hasOwner(context.db);
     return {
-      secureLocalNet: magicLinkRequired() === false,
-      magicLink: magicLinkRequired(),
+      magicLink: sendsMagicLinks(context.auth),
       ssoProviders: providers.map(({ providerId, name }) => ({
         providerId,
         name,
         signInPath: ssoSignInPath(providerId),
       })),
-      hasOwner: await hasOwner(context.db),
+      hasOwner: isOwned,
+      setup: isOwned
+        ? null
+        : {
+            needsCode: setupGate.needsCode,
+            codeIsInLog: setupGate.generatedCode !== null,
+            endsAt: setupGate.endsAt,
+          },
     };
+  };
+
+  fields.setUp.resolve = async (_parent: unknown, args: { email: string; code?: string | null }, context: Context) => {
+    throttle(context, AuthFlow.SetUp);
+    const email = normalizeEmail(args.email);
+    const [name = email] = email.split('@');
+    const claim = { code: args.code ?? null, email, name };
+    const { token, userId } = await claimInstance(context.auth, context.auth.setupGate, claim).catch(
+      (error: unknown) => {
+        // The owner gate refused it: someone else became the owner meanwhile.
+        throw isOwnerRefusal(error) ? setupRefused(SetupRefusal.AlreadyDone) : error;
+      },
+    );
+    console.log(`[setup] ${email} owns this instance now.`);
+    return { token, user: await loadUser(context, userId) };
   };
 
   fields.requestSignIn.resolve = async (_parent: unknown, args: { email: string }, context: Context) => {
     throttle(context, AuthFlow.RequestSignIn, args.email);
     const email = normalizeEmail(args.email);
-    await refuseNewAddressOnOwnedInstance(context, email);
-
-    // No-link mode: the address alone is the credential. Only ever appropriate
-    // on a private instance — see config.ts and the README's "Before you expose
-    // it".
-    if (!magicLinkRequired()) {
-      const { token, userId } = await signInDirectly(context, email).catch((error: unknown) => {
-        throw isOwnerRefusal(error) ? forbidden(OWNER_EXISTS_MESSAGE) : error;
-      });
-      console.log(`[auth] Magic links are off; signed ${email} in directly.`);
-      return { sent: false, session: { token, user: await loadUser(context, userId) }, magicLink: null };
+    if (sendsMagicLinks(context.auth) === false) {
+      throw badInput(CANNOT_EMAIL);
     }
+    await refuseNewAddressOnOwnedInstance(context, email);
+    await requestMagicLink(context.auth, email, context.origin).catch((error: unknown) => {
+      throw asSetupRefusal(error);
+    });
+    return true;
+  };
 
-    const link = await requestMagicLink(context.auth, email, context.origin);
-    return { sent: true, session: null, magicLink: magicLinkExposed() ? (link?.url ?? null) : null };
+  fields.createSignInLink.resolve = (_parent: unknown, _args: unknown, context: Context) =>
+    createSignInLink(context.auth, requireAuth(context));
+
+  fields.spendSignInLink.resolve = async (_parent: unknown, args: { token: string }, context: Context) => {
+    throttle(context, AuthFlow.SpendSignInLink);
+    const signedIn = await spendSignInLink(context.auth, args.token);
+    if (signedIn === null) {
+      throw badInput('Invalid or expired sign-in link');
+    }
+    return { token: signedIn.token, user: await loadUser(context, signedIn.userId) };
+  };
+
+  fields.changeEmail.resolve = async (_parent: unknown, args: { email: string }, context: Context) => {
+    const userId = requireAuth(context);
+    const { email: current, emailVerified } = await loadUser(context, userId);
+    const newEmail = normalizeEmail(args.email);
+    if (emailVerified) {
+      throw badInput('This address has been verified, so it cannot be changed here.');
+    }
+    if (newEmail !== current) {
+      await context.auth.api.changeEmail({ body: { newEmail }, headers: context.headers });
+    }
+    return loadUser(context, userId);
   };
 
   fields.verifyMagicLink.resolve = async (_parent: unknown, args: { token: string }, context: Context) => {
@@ -236,6 +264,9 @@ export function applyAuthExtension(schema: GraphQLSchema): GraphQLSchema {
     // the same thing, and none of them is an expired session. The one is the
     // owner gate: a link for a new address, requested before someone else
     // became the owner.
+    if (sendsMagicLinks(context.auth) === false) {
+      throw badInput('Invalid or expired magic link');
+    }
     const result = await context.auth.api
       .magicLinkVerify({ query: { token: args.token }, headers: new Headers() })
       .catch((error: unknown) => {

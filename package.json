@@ -30,6 +30,7 @@
     "codegen": "npm run codegen:server && npm run codegen:app",
     "codegen:app": "npm run codegen -w @cubicecho/s3-artifacts-mcp-app",
     "codegen:server": "npm run codegen -w @cubicecho/s3-artifacts-mcp-server",
+    "recover": "node --env-file-if-exists=.env server/src/recover.ts",
     "db:generate": "npm run generate -w @cubicecho/s3-artifacts-mcp-db",
     "db:migrate": "npm run migrate -w @cubicecho/s3-artifacts-mcp-db",
     "db:push": "npm run push -w @cubicecho/s3-artifacts-mcp-db",

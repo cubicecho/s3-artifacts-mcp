@@ -2,17 +2,18 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PairingFailure } from '@cubicecho/better-auth-oidc-pairing';
 import { ssoProviders, users } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { createSetupGate, SETUP_DEFAULTS, SetupRefusal } from '@cubicecho/server-kit/auth';
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Auth } from '../../auth/better-auth.ts';
-import { isOwner, isSetupWindowOpen, mayChangeSignIn, OWNER_EXISTS_CODE, openSetupWindow } from '../../auth/owner.ts';
+import { isOwner, OWNER_EXISTS_CODE } from '../../auth/owner.ts';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { AUTH_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus, MS_PER_MINUTE } from '../../core/wire.ts';
 import { createApp } from '../../http/app.ts';
 import { SSO_CALLBACK_PATH, ssoSignInPath } from '../../http/sso.ts';
-import { SETUP_WINDOW_CLOSED, SsoSource } from '../../sso/resolvers.ts';
+import { SsoSource } from '../../sso/resolvers.ts';
 import {
   closeTestDb,
   createClient,
@@ -21,6 +22,7 @@ import {
   createTestDb,
   createTestStorageDeps,
   createUser,
+  openGate,
   type TestDb,
 } from '../helpers.ts';
 import { CLIENT_ID, type FakeProvider, REGISTRATION_TOKEN, startFakeProvider } from './fake-provider.ts';
@@ -29,9 +31,11 @@ import { CLIENT_ID, type FakeProvider, REGISTRATION_TOKEN, startFakeProvider } f
 // the pairing plugin, against a stand-in for heautou's Dynamic Client Registration.
 
 const SETUP = `query {
-  ssoSetup { canPair maxProviders setupWindowEndsAt providers { providerId name source issuer redirectUri } }
+  ssoSetup { canPair maxProviders providers { providerId name source issuer redirectUri } }
 }`;
 const PAIR = 'mutation ($url: String!) { pairSso(setupUrl: $url) { canPair providers { providerId name source } } }';
+const PAIR_WITH_CODE =
+  'mutation ($url: String!, $code: String) { pairSso(setupUrl: $url, setupCode: $code) { providers { providerId } } }';
 const UNPAIR = 'mutation ($id: String!) { unpairSso(providerId: $id) { providers { providerId } } }';
 const CONFIG = '{ authConfig { ssoProviders { providerId name signInPath } } }';
 
@@ -87,10 +91,17 @@ async function providers(userId: string | null = null) {
   return (await (await client(userId)).expectOk(SETUP)).ssoSetup.providers;
 }
 
-/** An auth instance whose server started longer ago than the setup window lasts. */
+/** An auth instance whose open setup has closed. */
 function lateAuth(): Auth {
-  const startedAt = new Date(Date.now() - (AUTH_DEFAULTS.ssoSetupWindowMinutes + 1) * MS_PER_MINUTE);
-  return createTestAuth(db, { startedAt }).auth;
+  const startedAt = new Date(Date.now() - (SETUP_DEFAULTS.openMinutes + 1) * MS_PER_MINUTE);
+  return createTestAuth(db, { setupGate: openGate(startedAt) }).auth;
+}
+
+const CODE = 'a-code-someone-chose';
+
+/** An auth instance that is set up with a code. */
+function codedAuth(): Auth {
+  return createTestAuth(db, { setupGate: createSetupGate({ code: CODE, open: false, startedAt: new Date() }) }).auth;
 }
 
 /** How far before "now" the owner signed up, so no account made later in a test can tie with it. */
@@ -244,23 +255,46 @@ describe('pairSso', () => {
 });
 
 describe('who may pair', () => {
-  it('is anyone while there is no owner and the setup window is open', async () => {
-    const { ssoSetup } = await (await client()).expectOk(SETUP);
-    expect(ssoSetup.canPair).toBe(true);
-    expect(new Date(ssoSetup.setupWindowEndsAt).getTime()).toBe(auth.setupWindow.endsAt.getTime());
+  it('is anyone while there is no owner and setup is open', async () => {
+    expect((await (await client()).expectOk(SETUP)).ssoSetup.canPair).toBe(true);
   });
 
-  it('is nobody signed out once the setup window has closed, and says what to do instead', async () => {
+  it('is nobody signed out once open setup has closed', async () => {
     const late = lateAuth();
-    const { ssoSetup } = await (await client(null, late)).expectOk(SETUP);
-    expect(ssoSetup.canPair).toBe(false);
-    expect(new Date(ssoSetup.setupWindowEndsAt).getTime()).toBe(late.setupWindow.endsAt.getTime());
-
+    expect((await (await client(null, late)).expectOk(SETUP)).ssoSetup.canPair).toBe(false);
     const error = await pairError(provider.setupUrl(), null, late);
-    expect(error).toMatchObject({ code: ErrorCode.Forbidden, reason: SETUP_WINDOW_CLOSED });
-    expect(error.message).toMatch(/Restart the server/);
-    expect(error.message).toMatch(/Settings/);
+    expect(error).toMatchObject({ code: ErrorCode.Forbidden, reason: SetupRefusal.WindowClosed });
     expect(provider.registrations).toHaveLength(0);
+  });
+
+  it('is whoever has the setup code while there is no owner, where one is needed', async () => {
+    const coded = codedAuth();
+    const url = provider.setupUrl();
+    for (const code of [null, 'wrong']) {
+      expect(await errorOf(PAIR_WITH_CODE, { url, code }, null, coded)).toMatchObject({
+        code: ErrorCode.Forbidden,
+        reason: SetupRefusal.WrongCode,
+      });
+    }
+    expect(provider.registrations).toHaveLength(0);
+    const { pairSso } = await (await client(null, coded)).expectOk(PAIR_WITH_CODE, { url, code: CODE });
+    expect(pairSso.providers).toEqual([{ providerId: 'heautou' }]);
+  });
+
+  it('is nobody with the code once there is an owner', async () => {
+    await makeOwner('owner@example.com');
+    const error = await errorOf(PAIR_WITH_CODE, { url: provider.setupUrl(), code: CODE }, null, codedAuth());
+    expect(error).toMatchObject({ code: ErrorCode.Forbidden, reason: 'NOT_ALLOWED_TO_PAIR' });
+    expect(provider.registrations).toHaveLength(0);
+  });
+
+  it('cannot guess the code past the setup budget', async () => {
+    const limiter = createRateLimiter({ maxAttempts: 2 });
+    const guesser = createClient(db, null, { auth: codedAuth(), limiter });
+    const guess = () => guesser.expectError(PAIR_WITH_CODE, { url: provider.setupUrl(), code: 'guess' });
+    expect((await guess()).code).toBe(ErrorCode.Forbidden);
+    expect((await guess()).code).toBe(ErrorCode.Forbidden);
+    expect((await guess()).code).toBe(ErrorCode.TooManyRequests);
   });
 
   it('is only the owner once there is one, at any time', async () => {
@@ -268,7 +302,7 @@ describe('who may pair', () => {
     const member = await createUser(db, 'member@example.com');
 
     const signedOut = (await (await client()).expectOk(SETUP)).ssoSetup;
-    expect(signedOut).toMatchObject({ canPair: false, setupWindowEndsAt: null });
+    expect(signedOut.canPair).toBe(false);
     expect((await (await client(member)).expectOk(SETUP)).ssoSetup.canPair).toBe(false);
     expect((await (await client(owner)).expectOk(SETUP)).ssoSetup.canPair).toBe(true);
 
@@ -278,30 +312,18 @@ describe('who may pair', () => {
     expect(await pairError(provider.setupUrl(), member)).toMatchObject({ code: ErrorCode.Forbidden });
     expect(provider.registrations).toHaveLength(0);
 
-    // The window is only for an instance with no owner: the owner pairs long after it closed.
+    // Setup is only for an instance with no owner: the owner pairs long after it closed.
     await (await client(owner, lateAuth())).expectOk(PAIR, { url: provider.setupUrl() });
     expect(await providers(owner)).toMatchObject([{ source: SsoSource.Paired, issuer: provider.issuer }]);
     expect(await providers()).toMatchObject([{ issuer: null }]);
-  });
-
-  it('opens the window for the configured minutes from the start', async () => {
-    const startedAt = new Date('2026-01-01T00:00:00Z');
-    const window = openSetupWindow(startedAt);
-    const minutes = AUTH_DEFAULTS.ssoSetupWindowMinutes;
-    expect(window.endsAt.getTime() - startedAt.getTime()).toBe(minutes * MS_PER_MINUTE);
-    expect(isSetupWindowOpen(window, new Date(window.endsAt.getTime() - 1))).toBe(true);
-    expect(isSetupWindowOpen(window, window.endsAt)).toBe(false);
-    expect(await mayChangeSignIn(db, null, window, startedAt)).toBe(true);
-    expect(await mayChangeSignIn(db, null, window, window.endsAt)).toBe(false);
   });
 
   const TEST_SOURCE = { method: 'test' };
 
   it('makes the first account better-auth creates the owner, and refuses a second', async () => {
     const internal = (await auth.$context).internalAdapter;
-    const first = await internal.createUser(
-      { email: 'first@example.com', name: 'first', emailVerified: true },
-      TEST_SOURCE,
+    const first = await auth.setupGate.as(null, () =>
+      internal.createUser({ email: 'first@example.com', name: 'first', emailVerified: true }, TEST_SOURCE),
     );
     await expect(
       internal.createUser({ email: 'second@example.com', name: 'second', emailVerified: true }, TEST_SOURCE),

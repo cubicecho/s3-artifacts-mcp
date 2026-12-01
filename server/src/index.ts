@@ -3,6 +3,7 @@ import './core/preflight.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeDatabase, db } from '@cubicecho/s3-artifacts-mcp-db';
+import { createSetupGate, sendsMagicLinks, setupNotice } from '@cubicecho/server-kit/auth';
 import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createAuth } from './auth/better-auth.ts';
@@ -14,9 +15,9 @@ import {
   databaseUrl,
   dbConnectTimeoutMs,
   isProduction,
-  magicLinkExposed,
-  magicLinkRequired,
+  openSetup,
   port,
+  setupCode,
 } from './core/config.ts';
 import { createSecretBox } from './core/secrets.ts';
 import { createDocumentMover, startMoveRecovery } from './documents/mover.ts';
@@ -30,7 +31,7 @@ export type { Context } from './core/context.ts';
 /** Every interface. The container's port mapping decides who can reach it. */
 const LISTEN_HOST = '0.0.0.0';
 
-// Captured first, before the database is waited for: the setup window (auth/owner.ts) runs from here.
+// Captured first, before the database is waited for: an open setup closes a fixed time from here.
 const startedAt = new Date();
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = port();
@@ -55,10 +56,11 @@ try {
 // install. They are idempotent; a container restart is a no-op.
 await migrate(db, { migrationsFolder: join(__dirname, '../../db/drizzle') });
 
-const auth = createAuth(db, { startedAt });
+const setupGate = createSetupGate({ code: setupCode(), open: openSetup(), startedAt });
+const auth = createAuth(db, { setupGate });
 // Building the instance reads nothing. The pairing plugin reads the providers table at its first request,
 // so this one makes it now: a bad table stops the boot here, rather than surfacing on the first sign-in.
-await auth.api.listOidcProviders({ headers: new Headers() });
+const { providers } = await auth.api.listOidcProviders({ headers: new Headers() });
 const isUnowned = (await hasOwner(db)) === false;
 const secrets = createSecretBox(authSecret());
 const storage = createStorageRegistry({ db, secrets });
@@ -72,13 +74,11 @@ const server = app.listen(PORT, LISTEN_HOST, () => {
   console.log(`[server] ready at ${appUrl()}`);
   console.log(`[server] GraphQL at ${appUrl()}/graphql`);
   if (isUnowned) {
-    const endsAt = auth.setupWindow.endsAt.toISOString();
-    console.log(`[sso] the instance has no owner: a provider can be paired from the login page until ${endsAt}`);
-  }
-  if (magicLinkRequired() === false) {
-    console.warn('[auth] SECURE_LOCAL_NET is on: an email address signs in without a link. Private networks only.');
-  } else if (magicLinkExposed()) {
-    console.warn('[auth] EXPOSE_MAGIC_LINK is on: sign-in links are returned in API responses. Private networks only.');
+    console.log(`[setup] ${setupNotice(setupGate)}`);
+  } else if (providers.length === 0 && sendsMagicLinks(auth) === false) {
+    console.log(
+      '[auth] no sign-in provider and no SMTP_URL: sign in from a device that is signed in, or run `node server/src/recover.ts`',
+    );
   }
 });
 // Unfinished uploads, swept on a timer that stops before the drain.

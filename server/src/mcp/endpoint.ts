@@ -19,7 +19,7 @@ import { createMcpServer } from './tools.ts';
 
 // `/mcp/b/:slug`: one bucket's MCP endpoint, Streamable HTTP and stateless, one server per request, as Engrafo's
 // `/mcp`. A client authenticates with one of the owner's API keys, never a session: not a cookie, not a session
-// token, and SECURE_LOCAL_NET does not waive it, because the key is what says whose buckets these are. The key is
+// token, and nothing waives it, because the key is what says whose buckets these are. The key is
 // checked first, so a caller without one learns nothing about which slugs exist; then a slug that names no bucket
 // of the key's owner, one whose MCP switch is off, and one outside the key's limit, answer the same 404.
 

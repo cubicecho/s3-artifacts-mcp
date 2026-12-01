@@ -9,6 +9,7 @@ import { apolloClient } from '@/lib/apollo';
 import { ROUTES } from '@/lib/routes';
 import { DocumentRoute } from '@/routes/document';
 import { DocumentsRoute } from '@/routes/documents';
+import { LinkPage } from '@/routes/link';
 import { LoginPage } from '@/routes/login';
 import { SettingsRoute } from '@/routes/settings';
 import { SsoPage } from '@/routes/sso';
@@ -41,6 +42,7 @@ createRoot(root).render(
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route path={ROUTES.verify} element={<VerifyPage />} />
             <Route path={ROUTES.sso} element={<SsoPage />} />
+            <Route path={ROUTES.link} element={<LinkPage />} />
             {/* One layout route around every signed-in page, so the sidebar, and the buckets opened
                 in its tree, stay mounted while the reader moves between pages. */}
             <Route element={<RequireAuth contentSlot={<Outlet />} />}>
