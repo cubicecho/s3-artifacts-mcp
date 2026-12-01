@@ -1,6 +1,7 @@
 import {
   Ban as BanSource,
   Database as DatabaseSource,
+  FolderInput as FolderInputSource,
   Link2 as Link2Source,
   LogOut as LogOutSource,
 } from 'lucide-react';
@@ -13,6 +14,8 @@ import { icon } from '@/components/ui/icons';
 export const LogOut = icon(LogOutSource);
 /** A bucket: where documents are stored. */
 export const Database = icon(DatabaseSource);
+/** Moving a document to another bucket. */
+export const FolderInput = icon(FolderInputSource);
 /** A share link. */
 export const Link2 = icon(Link2Source);
 /** A share link that was revoked. */

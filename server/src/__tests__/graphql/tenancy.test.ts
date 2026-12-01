@@ -23,6 +23,7 @@ describe('tenancy configuration', () => {
     expect(tableKeys.sort()).toEqual([
       'appSettings',
       'buckets',
+      'documentMoves',
       'documentTags',
       'documents',
       'shareLinks',

@@ -1,6 +1,7 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import type { Auth } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
+import type { DocumentMover } from '../documents/mover.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import type { SecretBox } from './secrets.ts';
 
@@ -31,6 +32,8 @@ export interface Context {
   headers: Headers;
   /** Every bucket's storage. A bucket write calls `invalidate` on it. */
   storage: StorageRegistry;
+  /** Moves documents between buckets, after the request that asked has been answered. */
+  mover: DocumentMover;
   /** Seals and opens stored credentials, such as a bucket's secret key. */
   secrets: SecretBox;
   /** How the server makes an outbound request of its own, such as the bucket test opening a share link. */

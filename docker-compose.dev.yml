@@ -64,7 +64,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # Creates the `artifacts` bucket, then exits. Does nothing when it exists.
+  # Creates the `artifacts` buckets, the second to move documents to, then exits. Does nothing when they exist.
   rustfs-init:
     image: rustfs/rc:latest
     depends_on:
@@ -72,7 +72,8 @@ services:
         condition: service_healthy
     entrypoint: >
       sh -c "rc alias set local http://rustfs:9000 s3am s3am-dev-secret &&
-             rc bucket create --ignore-existing local/artifacts"
+             rc bucket create --ignore-existing local/artifacts &&
+             rc bucket create --ignore-existing local/artifacts-2"
     restart: "no"
 
 volumes:

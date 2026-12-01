@@ -11,6 +11,7 @@ import { describeStorageError } from '../storage/storage.ts';
 import { bucketStorageFor } from './bucket-storage.ts';
 import { contentPath, signedContentUrl } from './content-url.ts';
 import { createPendingDocument, type DocumentUploadInput, titleSchema } from './create.ts';
+import { dismissDocumentMove, moveDocument } from './move.ts';
 import { rekeyDocument } from './rekey.ts';
 import { ownDocument } from './rows.ts';
 import { scanBucket } from './scan.ts';
@@ -130,6 +131,20 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     context: Context,
     info: GraphQLResolveInfo,
   ) => selectDocument(context, info, (await rekeyDocument(context, args.id)).id);
+
+  mutations.moveDocument.resolve = async (
+    _parent: unknown,
+    args: { id: string; bucketId: string },
+    context: Context,
+    info: GraphQLResolveInfo,
+  ) => selectDocument(context, info, (await moveDocument(context, args.id, args.bucketId)).id);
+
+  mutations.dismissDocumentMove.resolve = async (
+    _parent: unknown,
+    args: { id: string },
+    context: Context,
+    info: GraphQLResolveInfo,
+  ) => selectDocument(context, info, (await dismissDocumentMove(context, args.id)).id);
 
   return extended;
 }

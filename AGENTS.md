@@ -73,7 +73,7 @@ s3-artifacts-mcp/
 │       │   ├── *.tsx        # cubeui shells (PageLayout, CardLayout, SidebarLayout, LoadState, …)
 │       │   ├── layouts/     # app-layout (the sidebar shell around every signed-in page), require-auth
 │       │   └── domain/      # bucket-tree, bucket-sidebar, upload-panel, upload-dialog, document-preview-card, document-details-card,
-│       │                    #   rename-document-dialog, bucket-settings, bucket-form-dialog, bucket-secret-dialog, bucket-test-report, sso-pairing (the providers card and the paste form), api-key-settings,
+│       │                    #   rename-document-dialog, move-document-dialog, document-move-status, bucket-settings, bucket-form-dialog, bucket-secret-dialog, bucket-test-report, sso-pairing (the providers card and the paste form), api-key-settings,
 │       │                    #   document-share-links, share-link-dialog, share-link-list, share-link-settings, link-expiry-field, general-settings, mcp-settings,
 │       │                    #   document-table, document-filter-bar, document-tags-card, tag-chip, tag-picker, tag-form-dialog, bulk-tag-dialog,
 │       │                    #   and the stories' mock servers (*-fixtures.ts)
@@ -92,7 +92,7 @@ s3-artifacts-mcp/
 │       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys; bucket-limit (which buckets a key reaches)
 │       ├── buckets/         # presets, input (validation, slugs), test (the connection probe), sdl, resolvers
 │       ├── storage/         # storage (the Storage interface), s3 (one bucket), registry (all of them)
-│       ├── documents/       # keys, create, scan, rekey, upload (PUT stream in), download (GET stream out), content-url, sweep, sdl, resolvers
+│       ├── documents/       # keys, create, scan, rekey, move (asking) and mover (the background work), upload (PUT stream in), download (GET stream out), content-url, sweep, sdl, resolvers
 │       ├── share-links/     # create (signing), expiry, state, sdl, resolvers
 │       ├── tags/            # names (the name rules, shared with MCP), tagging (links, by id and by name), sdl, resolvers
 │       ├── app-settings/    # app-settings (read, bounds, update), sdl, resolvers
@@ -101,7 +101,7 @@ s3-artifacts-mcp/
 ├── db/
 │   ├── drizzle/             # Generated migrations (committed)
 │   └── src/
-│       ├── models/          # auth (better-auth's tables), users, sso-providers, buckets, documents, share-links, app-settings, tags, document-tags
+│       ├── models/          # auth (better-auth's tables), users, sso-providers, buckets, documents, document-moves, share-links, app-settings, tags, document-tags
 │       ├── schema.ts        # Every model
 │       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
 │       ├── defaults.ts      # DATABASE_DEFAULTS, APP_SETTINGS_DEFAULTS (the columns' defaults)
@@ -489,7 +489,7 @@ the bucket, not this database, decides whether one opens.**
   "expired" later.
 - `deleteShareLink` removes the row only. The URL keeps working until it
   expires, and the UI calls it "Remove from list" and says so.
-- **`rekeyDocument` is the only revocation.** Its order matters
+- **Revoking means the object leaves its key: `rekeyDocument`, or a move to another bucket.** A re-key's order matters
   (`documents/rekey.ts`): copy to `objectKeyFor(newUuid, filename)`, then move
   the row (guarded on the old key, so a racing re-key or delete answers
   CONFLICT and the copy is deleted), then delete the old object. Copy first so
@@ -501,6 +501,32 @@ the bucket, not this database, decides whether one opens.**
   (CopyObject's 5 GiB) go in parts.
 - Rotating a bucket's access key kills every link signed with it; the bucket
   form warns when the key changes on edit.
+
+**Moving a document to another bucket is a background job with a row**
+(`documents/mover.ts`, `document_moves`). `moveDocument` records the row, queues
+the work and answers at once; the app polls `Document.move`, which is null once
+the move is over, and `failed` (with why) until it is dismissed or tried again.
+Rules that are easy to break:
+
+- **The row comes before the first byte** and names both objects, so a restart
+  knows what to delete. `recover` runs at boot and on a timer: an unfinished copy
+  is deleted, and a move whose document had switched is finished.
+- **The order is the re-key's**: copy, switch the row, delete the old object,
+  and go back if that delete is refused, since the old links still work. The
+  switch changes the move and the document in one transaction, guarded on the
+  move's state and the document's old bucket and key, so a re-key or a delete
+  meanwhile fails the move and the copy is dropped.
+- **Bytes always stream through the server**, even within one account, and must
+  match the document's size and, when it has one, its sha256. A scanned file
+  gains its sha256 and an app-made key.
+- **Every step moves the state on with a guarded update** (`advance`). Don't
+  write the state any other way. A move this process owns is in `owned` from
+  before its row exists, and recovery leaves it alone.
+- **Nothing else may take a moving object for its own**: a scan passes over both
+  ends of a move, and `deleteBucket` is CONFLICT while one is running.
+- A process killed outright can leave an unfinished multipart upload at the
+  provider, as any upload can. It is not an object, and a lifecycle rule clears it.
+- There is no MCP tool for it: an endpoint never learns about another bucket.
 
 **A scan makes the files already in a bucket documents, where they are.**
 `scanBucket` (`documents/scan.ts`) lists the bucket a page at a time and adds
@@ -659,7 +685,7 @@ Quickstart walks the same steps, so an env change there changes both.
 
 **CI proves the real bucket, and refuses to skip it.** The `integration` job
 starts `docker-compose.dev.yml`'s RustFS (`up -d rustfs`, then
-`run --rm rustfs-init` for the bucket), sets the `S3AM_IT_*` variables to it
+`run --rm rustfs-init` for its two buckets, the second to move documents to), sets the `S3AM_IT_*` variables to it
 and runs `npm run test:integration` with Vitest's JSON reporter. A suite with no
 `S3AM_IT_ENDPOINT` skips itself and passes, so the next step fails the job
 unless every `server/src/__tests__/**/*.integration.test.ts` file ran and every
@@ -678,7 +704,7 @@ node_modules` after.
 ## Later — see .agents/plan.md
 
 v1 is built. What it leaves out on purpose (more accounts, links through the
-app, moving documents, link passwords) is listed under
+app, link passwords) is listed under
 "Later" in the plan. When you build one, move its rules up into "Rules that
 carry weight" and the structure tree.
 
@@ -691,7 +717,7 @@ The rules are in `cubicecho_frontend` → `testing.md`. What is particular here:
   has its own Storybook.
 - **Mock servers live in `components/domain/*-fixtures.ts`**: `bucketServer`
   (its `mcpCalls` records `setBucketMcp`),
-  `documentServer`, `shareLinkServer`, `sharingServer` (documents and
+  `documentServer` (its `moveDocument` finishes, or fails as asked, at the next poll), `shareLinkServer`, `sharingServer` (documents and
   links over one list, so a re-key moves the document the page shows),
   `tagServer` (tags over another server's documents, whose `tags` are its own
   objects, so a rename shows on every document), `taggingServer` (documents

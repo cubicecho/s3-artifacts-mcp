@@ -1,13 +1,16 @@
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { graphql } from '@/__generated__';
 import { ConfirmButton } from '@/components/confirm-button';
+import { FolderInput } from '@/components/domain/app-icons';
 import { DocumentDetailsCard } from '@/components/domain/document-details-card';
+import { DocumentMoveStatus } from '@/components/domain/document-move-status';
 import { DocumentPreviewCard } from '@/components/domain/document-preview-card';
 import { DocumentShareLinks } from '@/components/domain/document-share-links';
 import { DocumentTagsCard } from '@/components/domain/document-tags-card';
+import { MoveDocumentDialog } from '@/components/domain/move-document-dialog';
 import { RenameDocumentDialog } from '@/components/domain/rename-document-dialog';
 import { LoadState } from '@/components/load-state';
 import { PageLayout } from '@/components/page-layout';
@@ -22,6 +25,7 @@ import { LIBRARY_QUERIES } from '@/lib/library';
 import { FULL_WIDTH_BODY } from '@/lib/page';
 import { queryLike } from '@/lib/query';
 import { ROUTES } from '@/lib/routes';
+import { SHARE_LINK_QUERIES } from '@/lib/share-links';
 
 const DocumentDetail = graphql(`
   query DocumentDetail($id: UUID!) {
@@ -43,6 +47,7 @@ const DocumentDetail = graphql(`
       tags {
         ...TagFields
       }
+      ...MoveFields
     }
   }
 `);
@@ -62,6 +67,27 @@ const DeleteDocument = graphql(`
   }
 `);
 
+const MoveDocument = graphql(`
+  mutation MoveDocument($id: UUID!, $bucketId: UUID!) {
+    moveDocument(id: $id, bucketId: $bucketId) {
+      id
+      ...MoveFields
+    }
+  }
+`);
+
+const DismissDocumentMove = graphql(`
+  mutation DismissDocumentMove($id: UUID!) {
+    dismissDocumentMove(id: $id) {
+      id
+      ...MoveFields
+    }
+  }
+`);
+
+/** How often the page asks how far a move has got, in milliseconds. */
+const MOVE_POLL_MS = 2000;
+
 /** The code a row that is not there, or not the caller's, or not a UUID, answers with. */
 const NOT_FOUND = 'NOT_FOUND';
 
@@ -76,7 +102,7 @@ function isNotFound(error: unknown): boolean {
 }
 
 /**
- * One document: its preview, its tags, its share links, its details, and Rename, Download and Delete in the header. A
+ * One document: its preview, its tags, its share links, its details, and Rename, Move, Download and Delete in the header. A
  * document that is not there, or not the owner's, is a not-found page rather than an error.
  *
  * @returns The document page.
@@ -87,14 +113,43 @@ export function DocumentRoute() {
   const client = useApolloClient();
   const navigate = useNavigate();
   const [renaming, setRenaming] = useState(false);
+  const [choosingBucket, setChoosingBucket] = useState(false);
   const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
   const [renameDocument] = useMutation(RenameDocument);
+  const [moveDocument] = useMutation(MoveDocument);
+  const [dismissMove] = useMutation(DismissDocumentMove);
   const [deleteDocument, deletion] = useMutation(DeleteDocument);
 
   const missing = isNotFound(result.error);
   // NOT_FOUND is the server's way of saying "no such document", which is the not-found rung.
   const query = missing ? { ...queryLike(result), isError: false, error: null } : queryLike(result);
   const document = missing ? null : result.data?.document;
+
+  const move = document?.move;
+  const isMoving = move != null && move.state !== 'failed';
+  const wasMoving = useRef(false);
+  const { startPolling, stopPolling } = result;
+  useEffect(() => {
+    if (isMoving) {
+      startPolling(MOVE_POLL_MS);
+      wasMoving.current = true;
+      return stopPolling;
+    }
+    if (wasMoving.current) {
+      // Over, one way or the other: the document is in another bucket, or a link that read as revoked is not.
+      wasMoving.current = false;
+      void client.refetchQueries({ include: [...LIBRARY_QUERIES, ...SHARE_LINK_QUERIES] });
+    }
+  }, [isMoving, startPolling, stopPolling, client]);
+
+  async function dismiss(id: string) {
+    setFailure(null);
+    try {
+      await dismissMove({ variables: { id } });
+    } catch (error) {
+      setFailure({ title: 'Could not dismiss it', message: messageOf(error) ?? 'The server refused it' });
+    }
+  }
 
   async function remove(id: string, title: string) {
     setFailure(null);
@@ -138,7 +193,7 @@ export function DocumentRoute() {
         description={joinStats(document.bucket.name, document.filename)}
         actionSlot={
           <>
-            {/* Rename and Delete are icons, so the three fit a phone's header on one line. */}
+            {/* Rename, Move and Delete are icons, so the four fit a phone's header on one line. */}
             <Button
               variant="outline"
               size="icon-sm"
@@ -146,6 +201,15 @@ export function DocumentRoute() {
               hint="Change the title"
               iconSlot={<Pencil />}
               onClick={() => setRenaming(true)}
+            />
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Move"
+              hint="Move to another bucket"
+              iconSlot={<FolderInput />}
+              disabled={isReady === false || isMoving}
+              onClick={() => setChoosingBucket(true)}
             />
             <DownloadButton
               size="sm"
@@ -171,6 +235,9 @@ export function DocumentRoute() {
         contentSlot={
           <div className="grid gap-4 pb-4">
             {failure && <Alert variant="destructive" title={failure.title} description={failure.message} />}
+            {move && (
+              <DocumentMoveStatus move={move} size={document.size} onDismiss={() => void dismiss(document.id)} />
+            )}
             {isReady ? (
               // Keyed by the object, so a re-key asks for a preview URL signed for the new key.
               <DocumentPreviewCard key={document.objectKey} document={document} />
@@ -187,6 +254,13 @@ export function DocumentRoute() {
           </div>
         }
       />
+      {choosingBucket && (
+        <MoveDocumentDialog
+          bucketId={document.bucket.id}
+          onMove={(bucketId) => moveDocument({ variables: { id: document.id, bucketId } })}
+          onClose={() => setChoosingBucket(false)}
+        />
+      )}
       {renaming && (
         <RenameDocumentDialog
           title={document.title}

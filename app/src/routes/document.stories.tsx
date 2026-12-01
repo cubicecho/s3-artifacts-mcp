@@ -232,6 +232,117 @@ export const DeleteRefused: Story = {
   },
 };
 
+const MOVE_ID = '7a000001-1b2c-4d3e-8f40-516273849506';
+/** Long enough for the page's next poll. */
+const POLLED = { timeout: 6000 };
+
+/**
+ * Opens the move dialog and picks the other bucket.
+ *
+ * @param canvasElement - The story's root.
+ * @returns The dialog.
+ */
+async function pickOtherBucket(canvasElement: HTMLElement) {
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(await body.findByRole('button', { name: 'Move' }));
+  const dialog = within(await body.findByRole('dialog'));
+  await expect(dialog.getByText('Every share link for it stops working')).toBeInTheDocument();
+  const trigger = dialog.getByRole('combobox', { name: /Move to/ });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  await userEvent.click(trigger);
+  await expect(body.queryByRole('option', { name: MINIO_BUCKET.name })).not.toBeInTheDocument();
+  await userEvent.click(await body.findByRole('option', { name: S3_BUCKET.name }));
+  await waitFor(() => expect(body.queryByRole('option')).not.toBeInTheDocument());
+  return dialog;
+}
+
+const moving = at(documentPath(PDF_DOCUMENT.id));
+/** Move picks another bucket, shows how far it has got, and the page is at the new bucket once it is done. */
+export const Move: Story = {
+  parameters: moving.parameters,
+  play: async ({ canvas, canvasElement }) => {
+    const dialog = await pickOtherBucket(canvasElement);
+    await userEvent.click(dialog.getByRole('button', { name: 'Move' }));
+    await expect(await canvas.findByText('Moving to Reports')).toBeInTheDocument();
+    await expect(moving.server.calls.moveDocument).toEqual([{ id: PDF_DOCUMENT.id, bucketId: S3_BUCKET.id }]);
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Move' })).toHaveAttribute('aria-disabled', 'true'));
+    await expect(await canvas.findByText('Reports · quarterly-report.pdf', {}, POLLED)).toBeInTheDocument();
+    await expect(canvas.queryByText('Moving to Reports')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Move' })).not.toHaveAttribute('aria-disabled', 'true'),
+    );
+  },
+};
+
+/** A refused move keeps the dialog open and says why. */
+export const MoveRefused: Story = {
+  parameters: at(documentPath(PDF_DOCUMENT.id), MIXED_DOCUMENTS, {
+    moveRefusal: 'The document is already being moved.',
+  }).parameters,
+  play: async ({ canvasElement }) => {
+    const dialog = await pickOtherBucket(canvasElement);
+    await userEvent.click(dialog.getByRole('button', { name: 'Move' }));
+    await expect(await dialog.findByText('The document is already being moved.')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: /discard/i }));
+    await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument());
+  },
+};
+
+/** A move that fails says why, leaves the document where it was, and can be dismissed. */
+export const MoveFailed: Story = {
+  parameters: at(documentPath(PDF_DOCUMENT.id), MIXED_DOCUMENTS, {
+    moveFailure: 'The other bucket refused the file (AccessDenied).',
+  }).parameters,
+  play: async ({ canvas, canvasElement }) => {
+    const dialog = await pickOtherBucket(canvasElement);
+    await userEvent.click(dialog.getByRole('button', { name: 'Move' }));
+    await expect(await canvas.findByText('Could not move it to Reports', {}, POLLED)).toBeInTheDocument();
+    await expect(canvas.getByText('The other bucket refused the file (AccessDenied).')).toBeInTheDocument();
+    await expect(canvas.getByText('Artifacts · quarterly-report.pdf')).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(canvas.queryByText('Could not move it to Reports')).not.toBeInTheDocument());
+  },
+};
+
+/** Part way through a move someone started earlier, at a phone's width. */
+export const Moving: Story = {
+  globals: { viewport: { value: 'mobile1' } },
+  parameters: at(documentPath(PDF_DOCUMENT.id), [
+    {
+      ...PDF_DOCUMENT,
+      move: { id: MOVE_ID, toBucketId: S3_BUCKET.id, state: 'copying', bytesCopied: 241_056, error: null },
+    },
+  ]).parameters,
+  play: async ({ canvas, canvasElement }) => {
+    await expect(await canvas.findByRole('progressbar', { name: 'Move progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '241056',
+    );
+    await expect(canvas.getByRole('button', { name: 'Move' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  },
+};
+
+/** With one bucket there is nowhere to move it, and the dialog says so. */
+export const NowhereToMove: Story = {
+  parameters: (() => {
+    const { parameters, server } = at(documentPath(PDF_DOCUMENT.id));
+    server.buckets.splice(1);
+    return parameters;
+  })(),
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Move' }));
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = within(await body.findByRole('dialog'));
+    await expect(await dialog.findByText('There is no other bucket')).toBeInTheDocument();
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled();
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument());
+  },
+};
+
 /** An id that names nothing: a not-found page, not an error. */
 export const NotFound: Story = {
   parameters: at(documentPath('00000000-0000-4000-8000-000000000000')).parameters,

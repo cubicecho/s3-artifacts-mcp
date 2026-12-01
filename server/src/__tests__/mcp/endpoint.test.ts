@@ -212,6 +212,7 @@ describe('/mcp/b/:slug', () => {
       auth: auth,
       limiter: createRateLimiter(),
       storage: deps.storage,
+      mover: deps.mover,
       secrets: deps.secrets,
       fetch: deps.fetch,
     });

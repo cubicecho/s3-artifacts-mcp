@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { SecretPurpose } from '../../core/secrets.ts';
 import { HttpStatus } from '../../core/wire.ts';
+import { createDocumentMover } from '../../documents/mover.ts';
 import { createApp } from '../../http/app.ts';
 import { mcpPath } from '../../mcp/endpoint.ts';
 import { createStorageRegistry } from '../../storage/registry.ts';
@@ -109,6 +110,7 @@ describe.skipIf(isConfigured === false)('an agent shares an artifact over MCP', 
       auth: auth,
       limiter: createRateLimiter(),
       storage: registry,
+      mover: createDocumentMover({ db, storage: registry }),
       secrets,
     });
     server = await new Promise<Server>((resolve) => {
