@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { version } from '../../core/config.ts';
 import { ErrorCode } from '../../core/errors.ts';
@@ -17,6 +17,10 @@ import { closeTestDb, createTestAuth, createTestDb, createTestStorageDeps, type 
 
 const INDEX_HTML = '<!doctype html><title>s3-artifacts-mcp</title>';
 const BUNDLE = 'console.log("bundle")';
+/** A file in the web root that the server may not read. */
+const LOCKED_FILE = 'locked.txt';
+/** Root reads a file whatever its mode, so it cannot play a server that is refused one. */
+const isRoot = process.getuid?.() === 0;
 
 describe('createApp', () => {
   let server: Server;
@@ -38,6 +42,8 @@ describe('createApp', () => {
     await mkdir(join(staticDir, 'assets'));
     await writeFile(join(staticDir, 'index.html'), INDEX_HTML);
     await writeFile(join(staticDir, 'assets', 'index-abc123.js'), BUNDLE);
+    await writeFile(join(staticDir, LOCKED_FILE), 'locked');
+    await chmod(join(staticDir, LOCKED_FILE), 0);
 
     db = await createTestDb();
     const app = createApp({
@@ -102,6 +108,28 @@ describe('createApp', () => {
 
     expect(await response.text()).toBe(BUNDLE);
     expect(response.headers.get('cache-control')).toContain('immutable');
+  });
+
+  it('answers 404 for a hashed bundle that is gone, so no cache keeps the page under its name', async () => {
+    const response = await fetch(`${origin}/assets/gone-123.js`);
+
+    expect(response.status).toBe(HttpStatus.NotFound);
+    expect(response.headers.get('cache-control')).toBeNull();
+    expect(await response.text()).not.toBe(INDEX_HTML);
+  });
+
+  it.skipIf(isRoot)('answers 500 for a file it cannot read, logs why, and keeps serving', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const refused = await fetch(`${origin}/${LOCKED_FILE}`);
+
+      expect(refused.status).toBe(HttpStatus.InternalServerError);
+      expect(logged).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ code: 'EACCES' }));
+      const next = await fetch(`${origin}/`);
+      expect(await next.text()).toBe(INDEX_HTML);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('hands a path only the client knows to the client', async () => {

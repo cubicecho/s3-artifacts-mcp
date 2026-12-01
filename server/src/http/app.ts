@@ -1,4 +1,5 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
+import { createStaticHandler } from '@cubicecho/server-kit/http';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
@@ -12,7 +13,6 @@ import type { StorageRegistry } from '../storage/registry.ts';
 import { mountContent } from './content.ts';
 import { checkHealth } from './health.ts';
 import { mountSso } from './sso.ts';
-import { createStaticHandler } from './static.ts';
 
 /** Where the liveness probe answers. */
 export const HEALTH_PATH = '/healthz';
@@ -64,8 +64,7 @@ export function createApp({ staticDir, fetch: fetchUrl = fetch, ...deps }: AppDe
   // Each bucket's MCP endpoint, before the static handler as well.
   mountMcp(app, { ...deps, fetch: fetchUrl });
   if (staticDir !== undefined) {
-    const serveStatic = createStaticHandler(staticDir);
-    app.use((req, res) => serveStatic(req, res));
+    app.use(createStaticHandler(staticDir));
   }
   return app;
 }

@@ -8,8 +8,6 @@ export interface HttpSettings {
   drainSeconds: number;
   /** How long shutdown may take in all before a hard exit. Keep it under Docker's 10 s. */
   shutdownDeadlineSeconds: number;
-  /** How long a browser may keep a hashed bundle without asking again. */
-  assetCacheDays: number;
   /** Express `trust proxy`: which hops may set X-Forwarded-For. False trusts none. `TRUST_PROXY` overrides it. */
   trustProxy: boolean | number | string;
   /**
@@ -25,7 +23,6 @@ export const HTTP_DEFAULTS: Readonly<HttpSettings> = Object.freeze({
   port: 3005,
   drainSeconds: 5,
   shutdownDeadlineSeconds: 8,
-  assetCacheDays: 365,
   trustProxy: false,
   mcpBodyLimitBytes: 16_777_216,
 });
