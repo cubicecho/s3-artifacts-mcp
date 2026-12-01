@@ -1,3 +1,13 @@
+# [3.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.2.1...v3.0.0) (2026-12-01)
+
+* feat!: require Postgres 18 ([aa721d6](https://github.com/cubicecho/s3-artifacts-mcp/commit/aa721d63f7fbd312289194e8cd44fbd64b7d2980))
+
+### BREAKING CHANGES
+
+* Postgres 18 or later is required. 18 cannot read a 17
+  database's files, so an existing instance has to dump and restore once. Follow
+  "Upgrading to 3.0.0" in the README before starting this release.
+
 ## [2.2.1](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.2.0...v2.2.1) (2026-12-01)
 
 ### Bug Fixes
