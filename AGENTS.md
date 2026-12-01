@@ -47,9 +47,9 @@ As Engrafo, minus OCR, pgvector and the embedding model.
 | Frontend | React 19, Vite, react-router, Apollo Client 4 |
 | UI | Tailwind CSS v4, cubeui (shadcn registry), TanStack Form |
 | API | graphql-yoga 6 on Express 5, drizzle-graphql generated schema + SDL extensions |
-| Database | Drizzle `1.0.0-rc.5` + PostgreSQL (`postgres-js`); PGlite in tests only |
+| Database | Drizzle `1.0.0-rc.5` + PostgreSQL 18 (`postgres-js`); PGlite 0.5 in tests only |
 | Auth | better-auth (magic link, api-key plugin), `@better-auth/sso` with `@cubicecho/better-auth-oidc-pairing` (OIDC providers paired from a setup URL) |
-| HTTP | `@cubicecho/server-kit/http`'s `createStaticHandler` serves the built client |
+| Shared server code | `@cubicecho/server-kit` (static files, database boot, id columns, schema checks) |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage` |
 | MCP | `@modelcontextprotocol/sdk`, stateless Streamable HTTP, hand-written tools |
 | Testing | Vitest (node on PGlite, dom), Storybook + Playwright |
@@ -105,8 +105,7 @@ s3-artifacts-mcp/
 │       ├── models/          # auth (better-auth's tables), users, sso-providers, buckets, documents, document-moves, share-links, app-settings, tags, document-tags
 │       ├── schema.ts        # Every model
 │       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
-│       ├── defaults.ts      # DATABASE_DEFAULTS, APP_SETTINGS_DEFAULTS (the columns' defaults)
-│       ├── wait.ts          # waitForDatabase
+│       ├── defaults.ts      # POOL_DEFAULTS, APP_SETTINGS_DEFAULTS (the columns' defaults)
 │       ├── ssl.ts           # requiresSsl
 │       └── index.ts         # The DB type, the singleton, closeDatabase
 ├── .agents/plan.md          # The agreed design
@@ -335,7 +334,8 @@ CORS: the server serves its own client, and Yoga's default of answering every
 origin is off in `graphql/handler.ts`. Later dependencies (the storage
 registry) go in through `createApp`, never as a module-level instance.
 
-**Boot waits, shutdown drains.** `waitForDatabase` runs before `migrate`.
+**Boot waits, shutdown drains.** `prepareDatabase` runs before `migrate`: it waits for
+Postgres, creates a missing database, and refuses a server older than 18 with nothing changed.
 `stopOnSignals` stops accepting, drains, then closes the database. `/healthz`
 answers `{ ok, version }`, and 503 while Postgres is unreachable. The image's
 healthcheck reads it.
@@ -345,7 +345,7 @@ followed by a blank line so Biome's import sort leaves it there. It must run
 before `@cubicecho/s3-artifacts-mcp-db` is imported.
 
 **Tunables live in `core/defaults.ts`** (`db/src/defaults.ts` for
-`DATABASE_DEFAULTS`), as `<CONCEPT>_DEFAULTS` groups with the unit in the
+`POOL_DEFAULTS`), as `<CONCEPT>_DEFAULTS` groups with the unit in the
 member name. No module states a tunable of its own. The shape is in
 `cubicecho_typescript` → "Defaults".
 
@@ -456,7 +456,7 @@ lib-storage's 10,000 parts of `partSizeBytes`). The upload panel reads the
 limit from the server (`lib/upload-limit.ts`); don't write a number into the
 app.
 
-**`app_settings` is one row per account, keyed and scoped by `user_id`.** It is
+**`app_settings` is one row per account, unique and scoped by `user_id`.** It is
 "the instance's settings" only because there is one owner; it has a `scope`
 entry and a `contextValues.userId` like any table, so the tenancy test covers
 it and a second account would get its own. better-auth's `user.create.after`
@@ -675,12 +675,17 @@ query; anything that adds or removes a bucket or document refetches it
 published, so `shadcn add` can update it. `biome.json` turns lint and format off
 there. The cubeui shells one level up are the same.
 
-**From `@cubicecho/server-kit`, only `/http`'s `createStaticHandler` is used.** It
-answers 404 for a hashed file that is gone (never `index.html`, which a cache
-would keep for a year) and 500 for a file it cannot read. `npm ls` reports PGlite
-0.3 as invalid for the kit's optional `^0.5` peer. Only the kit's `/testing` loads
-PGlite, so don't import `/testing` or `/db` (Postgres 18) before this repo moves
-to Postgres 18, and don't raise PGlite past the Postgres that production runs.
+**From `@cubicecho/server-kit` come** `/http`'s `createStaticHandler` (404 for a
+hashed file that is gone, never `index.html`, which a cache would keep for a year;
+500 for a file it cannot read), `/db`'s `prepareDatabase`, `/columns`' `id()` and
+`/testing`'s two schema checks. The rest is still this repo's own.
+
+**Postgres 18 or later**, for the `uuidv7()` every id defaults to. The compose
+files, CI and PGlite (0.5 is Postgres 18) move together, and
+`__tests__/db/postgres-version.test.ts` fails when they don't. The data volume
+mounts at `/var/lib/postgresql`, and **kept its name from 17 on purpose**: the 18
+image refuses a 17 volume, where a new volume name would boot an empty instance
+that the first visitor to sign in would own. Do the same at the next major.
 
 **Images go to GHCR, and nowhere else.** The image is
 `ghcr.io/cubicecho/s3-artifacts-mcp`. The release workflow has no Docker Hub

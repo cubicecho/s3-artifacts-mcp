@@ -7,7 +7,6 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./relations": "./src/relations.ts",
-    "./wait": "./src/wait.ts",
     "./defaults": "./src/defaults.ts"
   },
   "scripts": {
@@ -17,6 +16,7 @@
     "studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@cubicecho/server-kit": "^0.5.0",
     "drizzle-orm": "1.0.0-rc.5",
     "postgres": "^3.4.9"
   },

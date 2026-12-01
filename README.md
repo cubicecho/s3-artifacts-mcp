@@ -139,6 +139,47 @@ compose -f docker-compose.quickstart.yml up -d`. Migrations run at boot. To
 stay on one release, set `S3AM_VERSION` (for example `1.3.0`) in the `.env`;
 it defaults to `latest`.
 
+**Upgrading to 3.0.0: Postgres 18.** 3.0.0 needs Postgres 18 or later, and 18
+cannot read a 17 database's files, so the database is moved once. Until you do,
+nothing is lost: the new app refuses an older Postgres before changing anything,
+and the 18 image refuses to start on a 17 volume.
+
+Run this where Docker runs, with the old stack up. `V` is your volume's full
+name, which `docker volume ls -q | grep s3am_pgdata` prints, and
+`POSTGRES_PASSWORD` is the one the stack already has.
+
+```bash
+V=<your volume>
+POSTGRES_PASSWORD=<the stack's password>
+
+# 1. Stop the app, then dump the database. Keep the dump.
+docker stop s3-artifacts-mcp
+docker exec s3-artifacts-mcp-postgres pg_dump -U s3am -d s3am -Fc > s3am.dump
+docker exec -i s3-artifacts-mcp-postgres pg_restore --list < s3am.dump | tail -3   # prints entries, no error
+
+# 2. Stop the database, and copy its volume as the way back.
+docker stop s3-artifacts-mcp-postgres
+docker run --rm -v "$V":/from:ro -v s3am_pgdata_17:/to postgres:17-alpine cp -a /from/. /to/
+
+# 3. Empty the volume and restore the dump into it under 18.
+docker run --rm -v "$V":/v postgres:17-alpine find /v -mindepth 1 -delete
+docker run -d --name s3am-pg18 -e POSTGRES_USER=s3am -e POSTGRES_DB=s3am \
+  -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" -v "$V":/var/lib/postgresql postgres:18-alpine
+until docker exec s3am-pg18 pg_isready -h 127.0.0.1 -U s3am -d s3am; do sleep 1; done
+docker exec -i s3am-pg18 pg_restore -U s3am -d s3am --exit-on-error < s3am.dump
+docker stop s3am-pg18 && docker rm s3am-pg18
+```
+
+Run each step only if the one before it worked. Then replace your compose file
+with the new `docker-compose.quickstart.yml` and bring the stack up as usual
+(never `down -v`). Check that you are still signed in before deleting the copy,
+`docker volume rm s3am_pgdata_17`. **Don't sign in to an instance that says it
+has no owner**: that is an empty database, so stop and restore. With a Postgres
+of your own, move it to 18 your own way before you start 3.0.0.
+
+To go back: empty the volume as in step 3, copy `s3am_pgdata_17` into it, and
+run the old compose file with `S3AM_VERSION` set to the release you had.
+
 **Upgrading from before 1.6.0 with a paired OIDC provider.** 1.6.0 moved the
 pairing to the providers table at its first start; later releases no longer
 do. Start 1.6.0 once (`S3AM_VERSION=1.6.0`; its log says "moved the paired OIDC
@@ -302,7 +343,7 @@ share-link defaults, OIDC) is set in the app.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DATABASE_URL` | — | **Required.** Postgres connection string. |
+| `DATABASE_URL` | — | **Required.** Postgres connection string. Postgres 18 or later. |
 | `BETTER_AUTH_SECRET` | — | **Required in production**, at least 32 characters (`openssl rand -hex 32`). Signs sessions, and derives the key that encrypts bucket secrets and share URLs. |
 | `APP_URL` | the request's own address | Where people reach the app. Sign-in links and the OIDC redirect URI are built from it. |
 | `PORT` | `3005` | Port the server listens on. |

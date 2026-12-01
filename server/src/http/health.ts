@@ -1,4 +1,4 @@
-import type { Queryable } from '@cubicecho/s3-artifacts-mcp-db/wait';
+import type { Queryable } from '@cubicecho/server-kit/db';
 import { sql } from 'drizzle-orm';
 import { version } from '../core/config.ts';
 

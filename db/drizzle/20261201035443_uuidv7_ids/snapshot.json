@@ -1,0 +1,395 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "219a32fe-fec6-47f4-a6b0-93114ead0db1",
+  "prevIds": [
+    "98f2c071-a1c5-48d2-b768-70a7c5414deb"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "app_settings",
+        "id"
+      ],
+      "writes": [
+        "s|col|public.app_settings.id",
+        "n|col|public.app_settings.id",
+        "e|col|public.app_settings.id"
+      ],
+      "reads": [
+        "n|tbl|public.app_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_pk",
+      "statementTarget": [
+        "table",
+        "public",
+        "app_settings"
+      ],
+      "writes": [
+        "s|pk|public.app_settings"
+      ],
+      "reads": [
+        "n|tbl|public.app_settings",
+        "n|sch|public",
+        "n|col|public.app_settings.id"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.app_settings.user_id"
+      ],
+      "sqlHash": "73d0c41e0aa6ddcc"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "accounts",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.accounts.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.accounts",
+        "n|sch|public",
+        "n|col|public.accounts.id"
+      ],
+      "sqlHash": "ae1bd582ff14d6ea"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "apikeys",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.apikeys.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.apikeys",
+        "n|sch|public",
+        "n|col|public.apikeys.id"
+      ],
+      "sqlHash": "ea2cd839713d98b3"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sessions",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.sessions.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|col|public.sessions.id"
+      ],
+      "sqlHash": "b42fa8dd15620509"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "verifications",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.verifications.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.verifications",
+        "n|sch|public",
+        "n|col|public.verifications.id"
+      ],
+      "sqlHash": "9ed91abb05889b13"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "users",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.users.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.users.id"
+      ],
+      "sqlHash": "fc7619aa66227ccc"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "buckets",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.buckets.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.buckets",
+        "n|sch|public",
+        "n|col|public.buckets.id"
+      ],
+      "sqlHash": "003429029d911744"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "documents",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.documents.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.documents",
+        "n|sch|public",
+        "n|col|public.documents.id"
+      ],
+      "sqlHash": "c69442912d405019"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "share_links",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.share_links.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.share_links",
+        "n|sch|public",
+        "n|col|public.share_links.id"
+      ],
+      "sqlHash": "941314f9b71466ff"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tags",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.tags.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.tags",
+        "n|sch|public",
+        "n|col|public.tags.id"
+      ],
+      "sqlHash": "8fbc0d6f85c51ac3"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sso_providers",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.sso_providers.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.sso_providers",
+        "n|sch|public",
+        "n|col|public.sso_providers.id"
+      ],
+      "sqlHash": "93a23a1d44de7662"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "document_moves",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.document_moves.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|col|public.document_moves.id"
+      ],
+      "sqlHash": "45c1e5ad0668d84b"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "app_settings",
+        "uq_app_settings_user_id"
+      ],
+      "writes": [
+        "s|idx|public.uq_app_settings_user_id",
+        "n|idx|public.uq_app_settings_user_id",
+        "e|idx|public.uq_app_settings_user_id",
+        "n|rel|public.uq_app_settings_user_id"
+      ],
+      "reads": [
+        "n|tbl|public.app_settings",
+        "n|sch|public",
+        "n|col|public.app_settings.user_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_settings",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_settings",
+        "name": "uq_app_settings_user_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"accounts\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"apikeys\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"sessions\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"verifications\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"users\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"buckets\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"documents\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"share_links\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"tags\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"sso_providers\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"document_moves\",\"id\"]",
+      "set": {
+        "default": "uuidv7()"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "pks\u0000[\"public\",\"app_settings\",\"app_settings_pkey\"]",
+      "set": {
+        "columns": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import './core/preflight.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeDatabase, db } from '@cubicecho/s3-artifacts-mcp-db';
-import { waitForDatabase } from '@cubicecho/s3-artifacts-mcp-db/wait';
+import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createAuth } from './auth/better-auth.ts';
 import { hasOwner } from './auth/owner.ts';
@@ -13,11 +13,11 @@ import {
   authSecret,
   databaseUrl,
   dbConnectTimeoutMs,
+  isProduction,
   magicLinkExposed,
   magicLinkRequired,
   port,
 } from './core/config.ts';
-import { errorMessage } from './core/errors.ts';
 import { createSecretBox } from './core/secrets.ts';
 import { createDocumentMover, startMoveRecovery } from './documents/mover.ts';
 import { startUploadSweeper } from './documents/sweep.ts';
@@ -27,8 +27,6 @@ import { createStorageRegistry } from './storage/registry.ts';
 
 export type { Context } from './core/context.ts';
 
-/** Postgres's port, shown when DATABASE_URL names none. */
-const DEFAULT_POSTGRES_PORT = '5432';
 /** Every interface. The container's port mapping decides who can reach it. */
 const LISTEN_HOST = '0.0.0.0';
 
@@ -38,17 +36,19 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = port();
 const staticDir = join(__dirname, '../../app/dist');
 
+// Before migrating, so a server that is too old is refused with nothing changed.
 try {
-  await waitForDatabase(db, { connectTimeoutMs: dbConnectTimeoutMs() });
+  await prepareDatabase(db, {
+    url: databaseUrl(),
+    isProduction: isProduction(),
+    connectTimeoutMs: dbConnectTimeoutMs(),
+  });
 } catch (error) {
-  const { hostname, port: urlPort } = new URL(databaseUrl());
-  const dbPort = urlPort === '' ? DEFAULT_POSTGRES_PORT : urlPort;
-  console.error(`[db] cannot reach Postgres at ${hostname}:${dbPort}: ${errorMessage(error)}`);
-  console.error('[db] check DATABASE_URL in .env, and that the database is up and reachable from here.');
-  console.error('[db] if your Docker daemon is remote (`docker context ls`), a container published on');
-  console.error("[db] 127.0.0.1 is bound to the daemon host's loopback. Set DEV_BIND=0.0.0.0 and");
-  console.error('[db] re-run `npm run db:up`.');
-  process.exit(1);
+  if (error instanceof DatabaseBootError) {
+    console.error(`[db] ${error.message}`);
+    process.exit(1);
+  }
+  throw error;
 }
 
 // Migrations run at boot so `docker compose up` on a fresh volume is the whole

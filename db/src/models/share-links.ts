@@ -1,3 +1,4 @@
+import { id } from '@cubicecho/server-kit/columns';
 import { index, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { documents } from './documents.ts';
 import { users } from './users.ts';
@@ -39,7 +40,7 @@ export const shareLinkCreator = pgEnum('share_link_creator', [ShareLinkCreator.O
 export const shareLinks = pgTable(
   'share_links',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),

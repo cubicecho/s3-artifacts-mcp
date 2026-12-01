@@ -73,7 +73,7 @@ embedding model:
 | Frontend | React 19, Vite, react-router, Apollo Client 4 |
 | UI | Tailwind v4, cubeui (shadcn registry), TanStack Form |
 | API | graphql-yoga 6 on Express 5, drizzle-graphql generated schema + SDL extensions |
-| Database | Drizzle 1.0.0-rc.5 + PostgreSQL (`postgres-js`); PGlite in tests |
+| Database | Drizzle 1.0.0-rc.5 + PostgreSQL 18 (`postgres-js`); PGlite in tests |
 | Auth | better-auth (magic link, OIDC pairing, api-key plugin), `@cubicecho/graphql-better-auth` |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/lib-storage` (streamed multipart upload), `@aws-sdk/s3-request-presigner` (share links) |
 | MCP | `@modelcontextprotocol/sdk`, stateless Streamable HTTP, hand-written tools (as Engrafo's `mcp/`) |
@@ -160,7 +160,7 @@ Conventions as Engrafo: uuid PKs, snake_case, `withTimezone`, `$onUpdate`, an
 index on every FK, `user_id` plus a `scope` entry on every user table (the
 tenancy test enforces it).
 
-**`app_settings`**: one row per account, keyed by `user_id` (decided in step 4). With one owner it is the instance's single row, but it is scoped like every other table, so the tenancy test covers it and more accounts stay additive. better-auth's `user.create.after` makes it; a migration made one for every existing account.
+**`app_settings`**: one row per account, unique by `user_id` (decided in step 4). With one owner it is the instance's single row, but it is scoped like every other table, so the tenancy test covers it and more accounts stay additive. better-auth's `user.create.after` makes it; a migration made one for every existing account.
 - `max_upload_bytes` (default 100 MiB, from 1 MiB to `UPLOAD_DEFAULTS.maxUploadBytes`, 50 GiB)
 - `default_link_expiry_hours` (default 24, from 1 to 168)
 - `default_link_permission` (`view` | `download`, default `download`)
@@ -401,7 +401,7 @@ not belong to the caller answers `NOT_FOUND`.
 | `COPY_DEFAULTS` | `maxSingleCopyBytes` (5 GiB), `copyPartSizeBytes` (512 MiB), `copyPartQueueSize` (4): a re-key's copy in parts |
 | `MCP_DEFAULTS` | `inlineTextBytes` (256 KiB, read), `inlineBinaryBytes` (10 MiB, read), `inlineUploadBytes` (5 MiB, `upload_document`), `uploadUrlTtlMinutes` (15, below `UPLOAD_DEFAULTS.pendingTtlMinutes`), `pageSize` (50), `maxPresignedPutBytes` (5 GiB, one PUT). The `/mcp` body cap, `HTTP_DEFAULTS.mcpBodyLimitBytes` (16 MiB), must stay above `inlineUploadBytes`, with room for JSON escaping. `create_upload` is bounded by `app_settings.max_upload_bytes` as well |
 | `BUCKET_DEFAULTS` | `probeKey` (`.s3-artifacts-mcp-probe`), `testTimeoutMs` (10 000), `clientCacheSize` |
-| `HTTP_DEFAULTS`, `AUTH_DEFAULTS`, `OPERATION_LIMIT_DEFAULTS`, `DATABASE_DEFAULTS` | As Engrafo |
+| `HTTP_DEFAULTS`, `AUTH_DEFAULTS`, `OPERATION_LIMIT_DEFAULTS`, `POOL_DEFAULTS` | As Engrafo |
 
 `app_settings` holds the values the owner may change. The groups above hold
 the limits those values are checked against.
