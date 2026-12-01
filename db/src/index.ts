@@ -1,5 +1,5 @@
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import { DATABASE_DEFAULTS } from './defaults.ts';
+import { POOL_DEFAULTS } from './defaults.ts';
 import { relations } from './relations.ts';
 import * as schema from './schema.ts';
 import { requiresSsl } from './ssl.ts';
@@ -40,7 +40,7 @@ export const db = drizzle({ connection, relations });
  *
  * @returns Resolves once every connection is closed. Queries still running are cancelled after `closeTimeoutSeconds`.
  */
-export const closeDatabase = (): Promise<void> => db.$client.end({ timeout: DATABASE_DEFAULTS.closeTimeoutSeconds });
+export const closeDatabase = (): Promise<void> => db.$client.end({ timeout: POOL_DEFAULTS.closeTimeoutSeconds });
 
 export * from './schema.ts';
 export { relations, schema };

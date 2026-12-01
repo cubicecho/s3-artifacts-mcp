@@ -1,4 +1,4 @@
-import { randomUUIDv7 } from 'node:crypto';
+import { id } from '@cubicecho/server-kit/columns';
 import { bigint, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { buckets } from './buckets.ts';
 import { documents } from './documents.ts';
@@ -33,9 +33,7 @@ export const documentMoveState = pgEnum('document_move_state', [
 export const documentMoves = pgTable(
   'document_moves',
   {
-    id: uuid('id')
-      .primaryKey()
-      .$defaultFn(() => randomUUIDv7()),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),

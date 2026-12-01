@@ -1,3 +1,4 @@
+import { id } from '@cubicecho/server-kit/columns';
 import { bigint, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { buckets } from './buckets.ts';
 import { users } from './users.ts';
@@ -24,7 +25,7 @@ export const documentStatus = pgEnum('document_status', [DocumentStatus.PendingU
 export const documents = pgTable(
   'documents',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),

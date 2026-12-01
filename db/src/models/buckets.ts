@@ -1,3 +1,4 @@
+import { id } from '@cubicecho/server-kit/columns';
 import { boolean, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { users } from './users.ts';
 
@@ -17,7 +18,7 @@ export const bucketProvider = pgEnum('bucket_provider', ['s3', 'minio', 'rustfs'
 export const buckets = pgTable(
   'buckets',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),

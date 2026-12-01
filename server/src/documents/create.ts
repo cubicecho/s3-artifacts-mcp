@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUIDv7 } from 'node:crypto';
 import { type Bucket, type Document, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { z } from 'zod';
 import { describeBytes, readAppSettings, uploadLimitOf } from '../app-settings/app-settings.ts';
@@ -126,7 +126,7 @@ export async function createPendingDocument(ctx: Context, input: DocumentUploadI
   const limit = uploadLimitOf(await readAppSettings(ctx.db, userId));
   const { filename, contentType, size } = parseOrThrow(uploadSchema(limit), input);
   const bucket = await reachableBucket(ctx, input.bucketId, 'uploaded to');
-  const id = randomUUID();
+  const id = randomUUIDv7();
   const [row] = await ctx.db
     .insert(documents)
     .values({

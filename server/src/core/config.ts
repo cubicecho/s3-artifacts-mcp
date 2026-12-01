@@ -2,7 +2,7 @@
 // environment.
 
 import { createRequire } from 'node:module';
-import { DATABASE_DEFAULTS } from '@cubicecho/s3-artifacts-mcp-db/defaults';
+import { DATABASE_DEFAULTS } from '@cubicecho/server-kit/db';
 import { AUTH_DEFAULTS, HTTP_DEFAULTS } from './defaults.ts';
 
 /** Signs sessions when `BETTER_AUTH_SECRET` is unset. Preflight refuses it in production. */

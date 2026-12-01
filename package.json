@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
-    "@electric-sql/pglite": "^0.3.15",
+    "@electric-sql/pglite": "^0.5.17",
     "@graphql-codegen/cli": "^7.4.6",
     "@graphql-codegen/client-preset": "^6.2.3",
     "@graphql-codegen/schema-ast": "^6.1.1",

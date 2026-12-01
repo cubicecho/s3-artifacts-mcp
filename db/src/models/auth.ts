@@ -1,3 +1,4 @@
+import { id } from '@cubicecho/server-kit/columns';
 import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { users } from './users.ts';
 
@@ -12,7 +13,7 @@ import { users } from './users.ts';
 export const sessions = pgTable(
   'sessions',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     token: text('token').notNull(),
     ipAddress: text('ip_address'),
@@ -30,7 +31,7 @@ export const sessions = pgTable(
 export const accounts = pgTable(
   'accounts',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     accountId: text('account_id').notNull(),
     providerId: text('provider_id').notNull(),
     userId: uuid('user_id')
@@ -56,7 +57,7 @@ export const accounts = pgTable(
 export const verifications = pgTable(
   'verifications',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     identifier: text('identifier').notNull(),
     value: text('value').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -73,7 +74,7 @@ export const verifications = pgTable(
 export const apikeys = pgTable(
   'apikeys',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     /** Which plugin configuration minted the key. There is one. */
     configId: text('config_id').notNull().default('default'),
     name: text('name'),

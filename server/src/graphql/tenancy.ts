@@ -14,7 +14,7 @@ import { requireAuth } from '../core/errors.ts';
 type AnyTable = any;
 
 /**
- * The tables whose rows carry the owner's id and are scoped by it. `appSettings` is one row per account, keyed by its `user_id`, so it is scoped like
+ * The tables whose rows carry the owner's id and are scoped by it. `appSettings` is one row per account, so it is scoped like
  * any other: there is no instance-wide row to read without asking whose it is.
  */
 export const USER_OWNED_TABLES = [
