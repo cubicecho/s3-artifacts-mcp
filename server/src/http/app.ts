@@ -5,6 +5,7 @@ import type { RateLimiter } from '../auth/rate-limit.ts';
 import { trustProxy } from '../core/config.ts';
 import type { SecretBox } from '../core/secrets.ts';
 import { HttpStatus } from '../core/wire.ts';
+import type { DocumentMover } from '../documents/mover.ts';
 import { createGraphQLHandler } from '../graphql/handler.ts';
 import { mountMcp } from '../mcp/endpoint.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
@@ -24,6 +25,8 @@ export interface AppDeps {
   limiter: RateLimiter;
   /** Every bucket's storage, built from the bucket rows. A test hands in one over in-memory storage. */
   storage: StorageRegistry;
+  /** Moves documents between buckets in the background. */
+  mover: DocumentMover;
   /** Seals and opens stored credentials, with a key derived from `BETTER_AUTH_SECRET`. */
   secrets: SecretBox;
   /** The server's own outbound requests. The global `fetch` unless a test hands in its own. */

@@ -83,5 +83,16 @@ export const DOCUMENTS_SDL = parse(`
     the copy or the old object's delete, with nothing changed.
     """
     rekeyDocument(id: UUID!): Document!
+    """
+    Starts moving a document to another of the caller's buckets, and answers it where it still is. The bytes are
+    copied in the background: \`Document.move\` says how far it has got, and is null once the document is in the other
+    bucket. Every share link made for it stops working then, and the document is at the other bucket's MCP endpoint.
+    A move that fails leaves the document where it was and says why in \`move.error\`. NOT_FOUND for a document or
+    bucket that is missing or someone else's; CONFLICT for one still uploading or already being moved;
+    BAD_USER_INPUT for the bucket it is in, or a bucket whose secret can no longer be decrypted.
+    """
+    moveDocument(id: UUID!, bucketId: UUID!): Document!
+    "Forgets a document's failed move. One with no failed move is left as it is."
+    dismissDocumentMove(id: UUID!): Document!
   }
 `);

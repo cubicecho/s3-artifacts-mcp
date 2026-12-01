@@ -1,5 +1,11 @@
-import { DocumentStatus, documents, type NewDocument } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { and, eq, inArray } from 'drizzle-orm';
+import {
+  DocumentMoveState,
+  DocumentStatus,
+  documentMoves,
+  documents,
+  type NewDocument,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { lookup } from 'mrmime';
 import type { Context } from '../core/context.ts';
 import { BUCKET_DEFAULTS, SCAN_DEFAULTS, type ScanSettings } from '../core/defaults.ts';
@@ -180,7 +186,22 @@ export async function scanBucket(
           ),
         ),
       );
-    const knownKeys = new Set(known.map((row) => row.objectKey));
+    // Both ends of a move are the app's own until it is done: a copy no document is at yet, or an old file on its way out.
+    const moving = await ctx.db
+      .select({
+        fromBucketId: documentMoves.fromBucketId,
+        fromKey: documentMoves.fromKey,
+        toKey: documentMoves.toKey,
+      })
+      .from(documentMoves)
+      .where(
+        and(
+          ne(documentMoves.state, DocumentMoveState.Failed),
+          or(eq(documentMoves.fromBucketId, bucket.id), eq(documentMoves.toBucketId, bucket.id)),
+        ),
+      );
+    const movingKeys = moving.map((move) => (move.fromBucketId === bucket.id ? move.fromKey : move.toKey));
+    const knownKeys = new Set([...known.map((row) => row.objectKey), ...movingKeys]);
     const rows: NewDocument[] = [];
     for (const file of files) {
       if (knownKeys.has(file.key)) {

@@ -19,6 +19,7 @@ import {
 } from './core/config.ts';
 import { errorMessage } from './core/errors.ts';
 import { createSecretBox } from './core/secrets.ts';
+import { createDocumentMover, startMoveRecovery } from './documents/mover.ts';
 import { startUploadSweeper } from './documents/sweep.ts';
 import { createApp } from './http/app.ts';
 import { stopOnSignals } from './http/shutdown.ts';
@@ -61,7 +62,8 @@ await auth.api.listOidcProviders({ headers: new Headers() });
 const isUnowned = (await hasOwner(db)) === false;
 const secrets = createSecretBox(authSecret());
 const storage = createStorageRegistry({ db, secrets });
-const app = createApp({ db, auth, limiter: createRateLimiter(), storage, secrets, staticDir });
+const mover = createDocumentMover({ db, storage });
+const app = createApp({ db, auth, limiter: createRateLimiter(), storage, mover, secrets, staticDir });
 
 const server = app.listen(PORT, LISTEN_HOST, () => {
   // APP_URL, not localhost: on a NAS the banner is the only place the operator
@@ -81,4 +83,13 @@ const server = app.listen(PORT, LISTEN_HOST, () => {
 });
 // Unfinished uploads, swept on a timer that stops before the drain.
 const sweeper = startUploadSweeper({ db, storage });
-stopOnSignals(server, { before: () => sweeper.stop(), after: closeDatabase });
+// Moves a restart left part way, finished or undone now and looked for again on a timer.
+const recovery = startMoveRecovery(mover);
+stopOnSignals(server, {
+  before: () => {
+    sweeper.stop();
+    recovery.stop();
+    return mover.stop();
+  },
+  after: closeDatabase,
+});

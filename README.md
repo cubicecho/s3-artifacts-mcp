@@ -26,7 +26,7 @@ the quickstart adds a RustFS to hold the files.
   again adds only what is new. The access key needs permission to list the
   bucket.
 - **Preview**: PDFs, images, audio, video, text and Markdown open on the
-  document's page, which also renames, downloads and deletes it. Uploaded HTML
+  document's page, which also renames, moves, downloads and deletes it. Uploaded HTML
   is never shown in the app, only downloaded.
 - **A tree of buckets** in the sidebar, each with its documents beneath, every
   bucket shut until you open it.
@@ -270,6 +270,10 @@ bucket and not by this app.
 - **A single link cannot be revoked before it expires.** The bucket checks the
   signature, not our database. "Remove from list" forgets a link here; the URL
   keeps working until it expires.
+- **Moving a document to another bucket** copies its file there through the
+  server, in the background, then deletes the old one. Its title and tags stay.
+  Every share link for it stops working, and MCP clients find it at the other
+  bucket's endpoint. A move that fails leaves it where it was and says why.
 - **Revoking means re-keying.** "Revoke all links" on a document's page copies
   the object to a new key and deletes the old one, so every link made so far
   answers 404 and shows as revoked. A file a scan found leaves the path you put
@@ -468,8 +472,8 @@ with no credentials, a binary file through a presigned PUT, then a re-key and a
 object they make. Against the dev RustFS:
 
 ```bash
-S3AM_IT_ENDPOINT=http://localhost:9010 S3AM_IT_BUCKET=artifacts S3AM_IT_ACCESS_KEY=s3am \
-  S3AM_IT_SECRET_KEY=s3am-dev-secret npm run test:integration
+S3AM_IT_ENDPOINT=http://localhost:9010 S3AM_IT_BUCKET=artifacts S3AM_IT_BUCKET_2=artifacts-2 \
+  S3AM_IT_ACCESS_KEY=s3am S3AM_IT_SECRET_KEY=s3am-dev-secret npm run test:integration
 ```
 
 CI's `integration` job runs them against the same RustFS, and fails if any of

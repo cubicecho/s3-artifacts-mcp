@@ -184,6 +184,23 @@ export const COPY_DEFAULTS: Readonly<CopySettings> = Object.freeze({
   copyPartQueueSize: 4,
 });
 
+/** Moving a document to another bucket (`moveDocument`). */
+export interface MoveSettings {
+  /** How many documents are moved at once. Each buffers up to `UPLOAD_DEFAULTS.partQueueSize` parts in memory. */
+  maxConcurrent: number;
+  /** How often a move writes down how far it has got. */
+  progressIntervalMs: number;
+  /** How often moves nothing is working on are finished or undone. */
+  recoverIntervalMinutes: number;
+}
+
+/** The shipped values of `MoveSettings`. */
+export const MOVE_DEFAULTS: Readonly<MoveSettings> = Object.freeze({
+  maxConcurrent: 2,
+  progressIntervalMs: 2000,
+  recoverIntervalMinutes: 10,
+});
+
 /** Share links: presigned GETs on a bucket's public endpoint (D5). */
 export interface ShareLinkSettings {
   /** The shortest a share link may last, in hours. */

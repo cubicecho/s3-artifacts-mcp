@@ -6,6 +6,7 @@ import type { RateLimiter } from '../auth/rate-limit.ts';
 import { appUrl, isProduction } from '../core/config.ts';
 import { type Context, UNKNOWN_IP } from '../core/context.ts';
 import type { SecretBox } from '../core/secrets.ts';
+import type { DocumentMover } from '../documents/mover.ts';
 import { publicOrigin } from '../http/origin.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import { createSchema } from './build-schema.ts';
@@ -24,6 +25,8 @@ export interface GraphQLOptions {
   limiter: RateLimiter;
   /** Every bucket's storage. */
   storage: StorageRegistry;
+  /** Moves documents between buckets in the background. */
+  mover: DocumentMover;
   /** Seals and opens stored credentials. */
   secrets: SecretBox;
   /** The server's own outbound requests. */
@@ -33,8 +36,8 @@ export interface GraphQLOptions {
 /**
  * Builds the Yoga handler for `/graphql`, which resolves the session into each request's context.
  *
- * @param options - The database, the auth instance, the sign-in limiter, the storage registry, the secret box and
- *   the outbound fetch resolvers are handed.
+ * @param options - The database, the auth instance, the sign-in limiter, the storage registry, the mover, the secret
+ *   box and the outbound fetch resolvers are handed.
  * @returns The Yoga instance, which Express calls as a request handler.
  */
 export function createGraphQLHandler({
@@ -42,6 +45,7 @@ export function createGraphQLHandler({
   auth,
   limiter,
   storage,
+  mover,
   secrets,
   fetch,
 }: GraphQLOptions): YogaServerInstance<ServerContext, Context> {
@@ -65,6 +69,7 @@ export function createGraphQLHandler({
         origin: req === undefined ? appUrl() : publicOrigin(req),
         headers: request.headers,
         storage,
+        mover,
         secrets,
         fetch,
       };

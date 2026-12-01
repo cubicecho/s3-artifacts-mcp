@@ -9,6 +9,8 @@ const TABLE_DOCS: Readonly<Record<string, string>> = Object.freeze({
   buckets:
     'A bucket on an S3-compatible service, with its own endpoint, region and credentials. Its secret is never returned.',
   documents: 'A file uploaded through the app into one of the owner’s buckets.',
+  documentMoves:
+    'A document on its way to another of the owner’s buckets, or a move that failed. A finished move has none.',
   shareLinks:
     'A presigned URL for a document, signed on its bucket’s public endpoint. It works until it expires or the document is re-keyed, whatever this list says.',
   appSettings: 'What the owner set in Settings → General. Each value is checked against `appSettingsLimits`.',
@@ -43,6 +45,17 @@ const COLUMN_DOCS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     sha256:
       'The SHA-256 of the bytes, in hex. Null until the upload has finished, and for a scanned file, whose bytes were never read.',
     status: '`pending_upload` while its bytes are on their way, `ready` once they are in the bucket.',
+  }),
+  documentMoves: Object.freeze({
+    documentId: 'The document. Null once it has been deleted.',
+    fromBucketId: 'The bucket the document is leaving.',
+    toBucketId: 'The bucket the document is going to.',
+    fromKey: 'Where the bytes are in the bucket being left.',
+    toKey: 'Where the bytes go in the other bucket.',
+    state:
+      '`copying` while the bytes are on their way, `deleting` once the document is in the other bucket and its old file is going, `cleaning` while a failed move’s copy is removed, `failed` once it has been.',
+    bytesCopied: 'How many of the document’s bytes have been copied, updated every few seconds.',
+    error: 'Why the move did not work. Null unless it failed.',
   }),
   shareLinks: Object.freeze({
     documentId: 'The document the link opens.',

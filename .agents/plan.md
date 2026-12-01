@@ -469,5 +469,4 @@ Each step is one or more Conventional Commits, and each ends green.
 
 - More accounts and per-user document shares: add a `document_shares` table and widen the `documents` scope to "owner or shared".
 - Share links that go through the app, for instant revocation, no 7-day cap and download counts.
-- Moving documents between buckets.
 - Link passwords.

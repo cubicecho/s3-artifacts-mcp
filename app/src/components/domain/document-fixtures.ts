@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql';
-import type { DocumentStatus } from '@/__generated__/graphql';
+import type { DocumentMoveState, DocumentStatus } from '@/__generated__/graphql';
 import { BUCKET_PRESETS, type BucketFixture, MINIO_BUCKET, S3_BUCKET } from '@/components/domain/bucket-fixtures';
 import type { TagFixture } from '@/components/domain/tag-fixtures';
 import { clientId } from '@/lib/id';
@@ -10,6 +10,15 @@ import { describeUploadLimit } from '@/lib/upload-limit';
 // stand-in for the PUT that sends a file's bytes. The mock executes against the real SDL, so a
 // field the server renames fails the stories that use these. Nothing here crosses the network:
 // a document's content URL is a `data:` URL holding its bytes.
+
+/** A document's move to another bucket, as `Document.move` answers it. */
+export interface MoveFixture {
+  id: string;
+  toBucketId: string;
+  state: DocumentMoveState;
+  bytesCopied: number;
+  error: string | null;
+}
 
 /** A document as `documents` answers it, plus the bytes its content URL serves. */
 export interface DocumentFixture {
@@ -29,6 +38,8 @@ export interface DocumentFixture {
   content: string;
   /** Its tags: the tag server's own objects, so a rename shows on every document that has the tag. */
   tags: TagFixture[];
+  /** Its move to another bucket, or null. */
+  move: MoveFixture | null;
 }
 
 /** The owner every fixture belongs to. */
@@ -78,6 +89,7 @@ export function documentFixture(
     updatedAt: createdAt,
     content: textUrl('text/plain', 'Hello.'),
     tags: [],
+    move: null,
     ...fields,
   };
 }
@@ -246,6 +258,10 @@ interface DocumentServerOptions {
    * document already has is counted as listed.
    */
   bucketFiles?: Readonly<Record<string, readonly string[]>>;
+  /** When set, `moveDocument` refuses with this message. */
+  moveRefusal?: string;
+  /** When set, a move fails with this message at the first poll after it starts, rather than finishing. */
+  moveFailure?: string;
   /** The owner's upload limit, which `appSettings` answers and `createDocumentUpload` holds files to. */
   uploadLimitBytes?: number;
   /** What `contentUrl` answers for a document, overriding its `content`, by how many times it was asked. */
@@ -284,6 +300,7 @@ export function documentServer(
     createDocumentUpload: [] as { bucketId: string; filename: string; contentType?: string | null; size: number }[],
     contentUrl: [] as { id: string; download: boolean }[],
     sends: [] as string[],
+    moveDocument: [] as { id: string; bucketId: string }[],
   };
   const attempts = new Map<string, number>();
 
@@ -306,6 +323,22 @@ export function documentServer(
     (where?.id?.eq == null || document.id === where.id.eq) &&
     (where?.status?.eq == null || document.status === where.status.eq) &&
     (where?.bucketId?.eq == null || document.bucketId === where.bucketId.eq);
+
+  /** One poll of a move this server started: it finishes, or fails as the story asked. */
+  const advanceMove = (document: DocumentFixture) => {
+    const { move } = document;
+    const isOurs = move !== null && move.state === 'copying' && calls.moveDocument.length > 0;
+    if (isOurs === false) {
+      return;
+    }
+    if (options.moveFailure) {
+      document.move = { ...move, state: 'failed', error: options.moveFailure };
+      return;
+    }
+    document.bucketId = move.toBucketId;
+    document.objectKey = `${clientId()}-${document.filename}`;
+    document.move = null;
+  };
 
   const uploadLimit = options.uploadLimitBytes ?? UPLOAD_LIMIT_BYTES;
 
@@ -332,7 +365,11 @@ export function documentServer(
         if (id != null && UUID.test(id) === false) {
           throw new GraphQLError('No such document', { extensions: { code: 'NOT_FOUND' } });
         }
-        return documents.find((document) => matches(document, args.where)) ?? null;
+        const found = documents.find((document) => matches(document, args.where)) ?? null;
+        if (found !== null) {
+          advanceMove(found);
+        }
+        return found;
       },
     },
     Bucket: {
@@ -348,7 +385,24 @@ export function documentServer(
         return options.contentUrl?.(document, asked, download) ?? document.content;
       },
     },
+    DocumentMove: {
+      toBucket: (move: MoveFixture) => buckets.find((bucket) => bucket.id === move.toBucketId),
+    },
     Mutation: {
+      moveDocument: (_parent: unknown, args: { id: string; bucketId: string }) => {
+        if (options.moveRefusal) {
+          throw new GraphQLError(options.moveRefusal, { extensions: { code: 'CONFLICT' } });
+        }
+        calls.moveDocument.push(args);
+        const document = findDocument(args.id);
+        document.move = { id: clientId(), toBucketId: args.bucketId, state: 'copying', bytesCopied: 0, error: null };
+        return document;
+      },
+      dismissDocumentMove: (_parent: unknown, args: { id: string }) => {
+        const document = findDocument(args.id);
+        document.move = null;
+        return document;
+      },
       createDocumentUpload: (
         _parent: unknown,
         args: { bucketId: string; filename: string; contentType?: string | null; size: number },
@@ -380,6 +434,7 @@ export function documentServer(
           updatedAt: now,
           content: textUrl('text/plain', 'Uploaded in a story.'),
           tags: [],
+          move: null,
         };
         documents.push(document);
         return { document, uploadPath: `/api/documents/${id}/content` };

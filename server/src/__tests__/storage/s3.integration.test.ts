@@ -13,6 +13,7 @@ import { UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { SecretPurpose } from '../../core/secrets.ts';
 import { HttpStatus } from '../../core/wire.ts';
 import { objectKeyFor } from '../../documents/keys.ts';
+import { createDocumentMover } from '../../documents/mover.ts';
 import { scanBucket } from '../../documents/scan.ts';
 import { createApp } from '../../http/app.ts';
 import { createStorageRegistry } from '../../storage/registry.ts';
@@ -237,6 +238,7 @@ describe.skipIf(isConfigured === false)(
           auth: auth,
           limiter: createRateLimiter(),
           storage: registry,
+          mover: createDocumentMover({ db, storage: registry }),
           secrets,
         });
         server = await new Promise<Server>((resolve) => {

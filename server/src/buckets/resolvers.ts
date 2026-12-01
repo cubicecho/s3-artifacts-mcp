@@ -1,6 +1,12 @@
-import { type Bucket, buckets, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import {
+  type Bucket,
+  buckets,
+  DocumentMoveState,
+  documentMoves,
+  documents,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { resolveSelection } from '@vantreeseba/drizzle-graphql';
-import { and, count, eq, ne } from 'drizzle-orm';
+import { and, count, eq, ne, or } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
 import { z } from 'zod';
 import type { Context } from '../core/context.ts';
@@ -381,6 +387,18 @@ export function applyBucketsExtension(schema: GraphQLSchema): GraphQLSchema {
     await context.db
       .transaction(async (tx) => {
         const isInBucket = eq(documents.bucketId, row.id);
+        const [{ moving }] = await tx
+          .select({ moving: count() })
+          .from(documentMoves)
+          .where(
+            and(
+              ne(documentMoves.state, DocumentMoveState.Failed),
+              or(eq(documentMoves.fromBucketId, row.id), eq(documentMoves.toBucketId, row.id)),
+            ),
+          );
+        if (moving > 0) {
+          throw conflict(`A document is being moved into or out of ${row.name}. Wait for it to finish.`);
+        }
         if (forgetDocuments) {
           // The rows only: the objects stay in the bucket, which the owner may still use elsewhere.
           await tx.delete(documents).where(isInBucket);

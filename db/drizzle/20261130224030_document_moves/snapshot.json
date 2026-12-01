@@ -1,0 +1,626 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "98f2c071-a1c5-48d2-b768-70a7c5414deb",
+  "prevIds": [
+    "ead83d1e-c521-4f4f-beab-3e9f085ed6fc"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "document_move_state"
+      ],
+      "writes": [
+        "s|enum|public.document_move_state",
+        "n|enum|public.document_move_state",
+        "e|enum|public.document_move_state",
+        "n|type|public.document_move_state"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "document_moves"
+      ],
+      "writes": [
+        "s|tbl|public.document_moves",
+        "n|tbl|public.document_moves",
+        "e|tbl|public.document_moves",
+        "n|rel|public.document_moves",
+        "n|type|public.document_moves",
+        "n|rel|public.document_moves_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.document_move_state"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "document_moves",
+        "idx_document_moves_user_id"
+      ],
+      "writes": [
+        "s|idx|public.idx_document_moves_user_id",
+        "n|idx|public.idx_document_moves_user_id",
+        "e|idx|public.idx_document_moves_user_id",
+        "n|rel|public.idx_document_moves_user_id"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|col|public.document_moves.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "document_moves",
+        "uq_document_moves_document_id"
+      ],
+      "writes": [
+        "s|idx|public.uq_document_moves_document_id",
+        "n|idx|public.uq_document_moves_document_id",
+        "e|idx|public.uq_document_moves_document_id",
+        "n|rel|public.uq_document_moves_document_id"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|col|public.document_moves.document_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "document_moves",
+        "idx_document_moves_from_bucket_id"
+      ],
+      "writes": [
+        "s|idx|public.idx_document_moves_from_bucket_id",
+        "n|idx|public.idx_document_moves_from_bucket_id",
+        "e|idx|public.idx_document_moves_from_bucket_id",
+        "n|rel|public.idx_document_moves_from_bucket_id"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|col|public.document_moves.from_bucket_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "document_moves",
+        "idx_document_moves_to_bucket_id"
+      ],
+      "writes": [
+        "s|idx|public.idx_document_moves_to_bucket_id",
+        "n|idx|public.idx_document_moves_to_bucket_id",
+        "e|idx|public.idx_document_moves_to_bucket_id",
+        "n|rel|public.idx_document_moves_to_bucket_id"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|col|public.document_moves.to_bucket_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "document_moves"
+      ],
+      "writes": [
+        "s|fk|public.document_moves.document_moves_user_id_users_id_fkey",
+        "n|fk|public.document_moves.document_moves_user_id_users_id_fkey",
+        "e|fk|public.document_moves.document_moves_user_id_users_id_fkey",
+        "n|con|public.document_moves.document_moves_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.document_moves.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "document_moves"
+      ],
+      "writes": [
+        "s|fk|public.document_moves.document_moves_document_id_documents_id_fkey",
+        "n|fk|public.document_moves.document_moves_document_id_documents_id_fkey",
+        "e|fk|public.document_moves.document_moves_document_id_documents_id_fkey",
+        "n|con|public.document_moves.document_moves_document_id_documents_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|tbl|public.documents",
+        "n|sch|public",
+        "n|col|public.document_moves.document_id",
+        "n|col|public.documents.id",
+        "e|uniqueness|public.documents.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "document_moves"
+      ],
+      "writes": [
+        "s|fk|public.document_moves.document_moves_from_bucket_id_buckets_id_fkey",
+        "n|fk|public.document_moves.document_moves_from_bucket_id_buckets_id_fkey",
+        "e|fk|public.document_moves.document_moves_from_bucket_id_buckets_id_fkey",
+        "n|con|public.document_moves.document_moves_from_bucket_id_buckets_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|tbl|public.buckets",
+        "n|sch|public",
+        "n|col|public.document_moves.from_bucket_id",
+        "n|col|public.buckets.id",
+        "e|uniqueness|public.buckets.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "document_moves"
+      ],
+      "writes": [
+        "s|fk|public.document_moves.document_moves_to_bucket_id_buckets_id_fkey",
+        "n|fk|public.document_moves.document_moves_to_bucket_id_buckets_id_fkey",
+        "e|fk|public.document_moves.document_moves_to_bucket_id_buckets_id_fkey",
+        "n|con|public.document_moves.document_moves_to_bucket_id_buckets_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.document_moves",
+        "n|sch|public",
+        "n|tbl|public.buckets",
+        "n|sch|public",
+        "n|col|public.document_moves.to_bucket_id",
+        "n|col|public.buckets.id",
+        "e|uniqueness|public.buckets.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "document_moves",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "document_move_state",
+        "values": [
+          "copying",
+          "deleting",
+          "cleaning",
+          "failed"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "document_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "from_bucket_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "to_bucket_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "from_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "to_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "state",
+        "type": "document_move_state",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'copying'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "bytes_copied",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "idx_document_moves_user_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "uq_document_moves_document_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "document_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "idx_document_moves_from_bucket_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "from_bucket_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "idx_document_moves_to_bucket_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "to_bucket_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "document_moves_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "document_moves_document_id_documents_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "document_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "documents",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "document_moves_from_bucket_id_buckets_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "from_bucket_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "buckets",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "document_moves_to_bucket_id_buckets_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "to_bucket_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "buckets",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_moves",
+        "name": "document_moves_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

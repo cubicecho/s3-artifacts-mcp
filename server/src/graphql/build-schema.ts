@@ -23,6 +23,7 @@ import { contextValues, features, scope } from './tenancy.ts';
 const ENUM_NAMES: Readonly<Record<string, string>> = Object.freeze({
   bucket_provider: 'BucketProvider',
   document_status: 'DocumentStatus',
+  document_move_state: 'DocumentMoveState',
   share_link_permission: 'ShareLinkPermission',
   share_link_creator: 'ShareLinkCreator',
 });

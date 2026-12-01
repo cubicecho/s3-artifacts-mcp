@@ -12,6 +12,7 @@ import { createRateLimiter, type RateLimiter } from '../auth/rate-limit.ts';
 import { appUrl } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { createSecretBox, type SecretBox, SecretPurpose } from '../core/secrets.ts';
+import { createDocumentMover, type DocumentMover } from '../documents/mover.ts';
 import { createSchema } from '../graphql/build-schema.ts';
 import { createStorageRegistry, type StorageRegistry } from '../storage/registry.ts';
 import { createMemoryBackend, type MemoryBackend } from './memory-storage.ts';
@@ -189,6 +190,8 @@ export interface ClientOptions {
   secrets?: SecretBox;
   /** Every bucket's storage. Defaults to a registry over `backend`. */
   storage?: StorageRegistry;
+  /** Moves documents. Defaults to one over `storage`. */
+  mover?: DocumentMover;
 }
 
 /**
@@ -204,6 +207,7 @@ export function createTestSecrets(masterSecret = TEST_SECRET): SecretBox {
 /** The bucket dependencies `createApp` takes, over a pretend S3 service. */
 export interface TestStorageDeps {
   storage: StorageRegistry;
+  mover: DocumentMover;
   secrets: SecretBox;
   fetch: typeof fetch;
   /** The pretend service, to put objects in or make an operation fail. */
@@ -219,8 +223,10 @@ export interface TestStorageDeps {
 export function createTestStorageDeps(db: TestDb): TestStorageDeps {
   const backend = createMemoryBackend();
   const secrets = createTestSecrets();
+  const storage = createStorageRegistry({ db, secrets, factory: backend.factory });
   return {
-    storage: createStorageRegistry({ db, secrets, factory: backend.factory }),
+    storage,
+    mover: createDocumentMover({ db, storage }),
     secrets,
     fetch: backend.fetch,
     backend,
@@ -234,6 +240,7 @@ export function createClient(db: TestDb, userId: string | null, options: ClientO
   const backend = options.backend ?? createMemoryBackend();
   const secrets = options.secrets ?? createTestSecrets();
   const storage = options.storage ?? createStorageRegistry({ db, secrets, factory: backend.factory });
+  const mover = options.mover ?? createDocumentMover({ db, storage });
 
   const run = async (query: string, variables?: Record<string, unknown>) => {
     const headers = new Headers(token === undefined ? {} : { authorization: `Bearer ${token}` });
@@ -246,6 +253,7 @@ export function createClient(db: TestDb, userId: string | null, options: ClientO
       origin: options.origin ?? appUrl(),
       headers,
       storage,
+      mover,
       secrets,
       fetch: backend.fetch,
     };

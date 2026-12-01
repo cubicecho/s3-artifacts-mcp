@@ -20,11 +20,19 @@ export const relations = defineRelations(schema, (r) => ({
     user: r.one.users({ from: r.documents.userId, to: r.users.id, optional: false }),
     bucket: r.one.buckets({ from: r.documents.bucketId, to: r.buckets.id, optional: false }),
     shareLinks: r.many.shareLinks(),
+    // Null unless it is on its way to another bucket, or a move of it failed.
+    move: r.one.documentMoves({ from: r.documents.id, to: r.documentMoves.documentId }),
     // Through the links, for reading and for filtering (`documents(where: { tags: … })`).
     tags: r.many.tags({
       from: r.documents.id.through(r.documentTags.documentId),
       to: r.tags.id.through(r.documentTags.tagId),
     }),
+  },
+  documentMoves: {
+    user: r.one.users({ from: r.documentMoves.userId, to: r.users.id, optional: false }),
+    document: r.one.documents({ from: r.documentMoves.documentId, to: r.documents.id }),
+    fromBucket: r.one.buckets({ from: r.documentMoves.fromBucketId, to: r.buckets.id, optional: false }),
+    toBucket: r.one.buckets({ from: r.documentMoves.toBucketId, to: r.buckets.id, optional: false }),
   },
   shareLinks: {
     user: r.one.users({ from: r.shareLinks.userId, to: r.users.id, optional: false }),

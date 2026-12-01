@@ -11,6 +11,7 @@ import { HTTP_DEFAULTS, MCP_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/errors.ts';
 import type { SecretBox } from '../core/secrets.ts';
 import { HttpStatus } from '../core/wire.ts';
+import type { DocumentMover } from '../documents/mover.ts';
 import { publicOrigin } from '../http/origin.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import { findMcpBucket } from './access.ts';
@@ -41,6 +42,7 @@ export interface McpEndpointDeps {
   auth: Auth;
   limiter: RateLimiter;
   storage: StorageRegistry;
+  mover: DocumentMover;
   secrets: SecretBox;
   fetch: typeof fetch;
 }
