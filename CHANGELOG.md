@@ -1,3 +1,14 @@
+# [4.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v3.0.0...v4.0.0) (2026-12-01)
+
+* feat!: set up and sign in from the app ([1976b8c](https://github.com/cubicecho/s3-artifacts-mcp/commit/1976b8cb28f8d0f2a5b577070ddac8abe9c1916b))
+
+### BREAKING CHANGES
+
+* SECURE_LOCAL_NET and EXPOSE_MAGIC_LINK are no longer read, and
+  sign-in links are no longer logged. Before signing out, pair an OIDC provider,
+  set SMTP_URL, or use `node server/src/recover.ts`. The quickstart compose file
+  requires SETUP_CODE. The GraphQL fields for the old sign-in modes are removed.
+
 # [3.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v2.2.1...v3.0.0) (2026-12-01)
 
 * feat!: require Postgres 18 ([aa721d6](https://github.com/cubicecho/s3-artifacts-mcp/commit/aa721d63f7fbd312289194e8cd44fbd64b7d2980))
