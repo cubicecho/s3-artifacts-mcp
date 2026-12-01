@@ -1,16 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { apiKey } from '@better-auth/api-key';
-import { oidcPairingPlugins } from '@cubicecho/better-auth-oidc-pairing';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { accounts, apikeys, sessions, ssoProviders, users, verifications } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { createSetupGate, type MagicLink, type SetupGate, signInPlugins } from '@cubicecho/server-kit/auth';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { bearer, magicLink } from 'better-auth/plugins';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
-import { appUrl, authSecret, configuredAppUrl } from '../core/config.ts';
+import { appUrl, authSecret, configuredAppUrl, smtpUrl } from '../core/config.ts';
 import { API_KEY_DEFAULTS, AUTH_DEFAULTS } from '../core/defaults.ts';
-import { SECONDS_PER_MINUTE } from '../core/wire.ts';
-import { mayChangeSignIn, openSetupWindow, refuseSecondUser } from './owner.ts';
+import { sendMagicLinkEmail } from './email.ts';
+import { mayChangeSignIn, refuseSecondUser } from './owner.ts';
 
 // Sessions, magic links and OIDC sign-in, through better-auth. The GraphQL
 // mutations in resolvers.ts call `auth.api` directly, and the bearer plugin is
@@ -22,14 +21,6 @@ import { mayChangeSignIn, openSetupWindow, refuseSecondUser } from './owner.ts';
 // @cubicecho/better-auth-oidc-pairing, so a pairing signs in at once: the
 // instance is built once, at boot, and never rebuilt.
 
-/** What delivering one magic link is given. */
-export interface MagicLink {
-  email: string;
-  /** The link to the app's verify screen, with the token in its query. */
-  url: string;
-  token: string;
-}
-
 /** Overrides for tests. Production uses the defaults. */
 export interface AuthOptions {
   /**
@@ -39,31 +30,21 @@ export interface AuthOptions {
    */
   secret?: string;
   /**
-   * Delivers a magic link. Tests pass a fake that captures it.
+   * Delivers a magic link, or null for an instance that cannot email. Tests pass a fake that captures it.
    *
-   * @defaultValue `logMagicLink`
+   * @defaultValue `sendMagicLinkEmail` when `SMTP_URL` is set, and null otherwise
    */
-  sendMagicLink?: (link: MagicLink) => Promise<void>;
+  sendMagicLink?: ((link: MagicLink) => Promise<void>) | null;
   /**
-   * When the server started, which opens the setup window (auth/owner.ts). `index.ts` passes the time it
-   * captured at boot; a test passes one long ago to play an instance whose window has closed.
+   * How an instance with no owner is set up. Only index.ts passes the operator's.
    *
-   * @defaultValue now
+   * @defaultValue one with a code nobody is told
    */
-  startedAt?: Date;
+  setupGate?: SetupGate;
 }
 
-/** Where `requestMagicLink` waits for the link its own call produced. */
-interface LinkCapture {
-  link: MagicLink | null;
-  /** Where the caller reached the instance, so the link goes back there. */
-  origin: string;
-}
-
-// `signInMagicLink` awaits `sendMagicLink` inline and returns nothing about the
-// link, so the request that asked for one reads it back out of its own async
-// context. A request never sees another's.
-const linkCapture = new AsyncLocalStorage<LinkCapture>();
+// Where the caller of `requestMagicLink` reached the instance, so the link it sends goes back there.
+const linkOrigin = new AsyncLocalStorage<string>();
 
 /** Where `@better-auth/sso`'s routes are, under better-auth's base path: its callback is one. */
 const SSO_ROUTE_PREFIX = '/sso/';
@@ -82,15 +63,6 @@ function isSsoSignIn(context: { path?: string } | null | undefined): boolean {
 export const API_KEY_PREFIX = 's3a_';
 
 /**
- * s3-artifacts-mcp ships no mail provider, so the console is the delivery channel.
- *
- * @param link - The link to deliver.
- */
-async function logMagicLink(link: MagicLink): Promise<void> {
-  console.log(`\n[auth] Magic link for ${link.email}:\n${link.url}\n`);
-}
-
-/**
  * Builds the better-auth instance.
  *
  * @param db - Database client.
@@ -103,11 +75,14 @@ async function logMagicLink(link: MagicLink): Promise<void> {
  */
 export function createAuth(
   db: DB,
-  { secret = authSecret(), sendMagicLink = logMagicLink, startedAt = new Date() }: AuthOptions = {},
+  {
+    secret = authSecret(),
+    sendMagicLink = smtpUrl() === null ? null : sendMagicLinkEmail,
+    setupGate = createSetupGate({ open: false, startedAt: new Date() }),
+  }: AuthOptions = {},
 ) {
   const configuredUrl = configuredAppUrl();
   const dynamicBaseUrl = configuredUrl === null;
-  const setupWindow = openSetupWindow(startedAt);
 
   const auth = betterAuth({
     // The rc drizzle instance is keyed by relations, so the adapter can't discover tables itself.
@@ -145,8 +120,8 @@ export function createAuth(
       useSecureCookies: configuredUrl?.startsWith('https://') ?? false,
     },
     // Sessions stay in the `sessions` table: no secondaryStorage, so a restart signs nobody out.
-    // Every way an account is made (a link, SECURE_LOCAL_NET, OIDC) goes through
-    // better-auth's adapter, so this is the one place a second account is refused.
+    // Every way an account is made goes through better-auth's adapter, so this is the one
+    // place a second account is refused. The setup plugin's hook runs first.
     databaseHooks: {
       user: {
         create: {
@@ -168,44 +143,39 @@ export function createAuth(
         },
       },
     },
+    // An address nothing has verified may be changed, so a typo at setup is not the owner's for good.
+    user: { changeEmail: { enabled: true, updateEmailWithoutVerification: true } },
     // Where an OIDC callback goes when it cannot tell where the sign-in came
     // from (no state, or state that cannot be read): the login page, which says
     // so, rather than better-auth's own error page.
     onAPIError: { errorURL: `${appUrl()}/login` },
     plugins: [
       // bearer: mutations return the raw token, and clients send it back as `Authorization: Bearer`.
-      bearer(),
-      // OIDC providers, paired from a setup URL in the app. A sign-in ends on /auth/sso
-      // with a one-time token, which the app spends over GraphQL (verifyOneTimeToken)
-      // as /auth/verify spends a magic-link token, so the session never rides in a URL
-      // or a cookie. An address a provider vouches for signs in to the account that
-      // has it, even one this instance never checked itself (the plugin's default).
-      ...oidcPairingPlugins({
-        clientName: 's3-artifacts-mcp',
-        canPair: ({ userId }) => mayChangeSignIn(db, userId, setupWindow),
+      // Links go to the app's verify screen, and only where there is a way to email them. OIDC providers
+      // are paired from a setup URL in the app. A sign-in ends on /auth/sso with a one-time token, which
+      // the app spends over GraphQL (verifyOneTimeToken), so the session never rides in a URL or a cookie.
+      // An address a provider vouches for signs in to the account that has it, even one this instance
+      // never checked itself (the pairing plugin's default). `setup` holds the first account to whoever
+      // the gate lets in, or a provider does.
+      ...signInPlugins({
         // Paths, taken on the address the browser came in on when there is no APP_URL.
-        signedInURL: '/auth/sso',
-        errorURL: '/login',
-        settings: {
-          handOffTokenTtlMinutes: AUTH_DEFAULTS.oneTimeTokenTtlMinutes,
-          providerTimeoutMs: AUTH_DEFAULTS.oidcPairingTimeoutMs,
-          providerName: AUTH_DEFAULTS.oidcName,
-          maxPairedProviders: AUTH_DEFAULTS.oidcMaxProviders,
-        },
-      }),
-      magicLink({
-        // better-auth takes seconds.
-        expiresIn: AUTH_DEFAULTS.magicLinkTtlMinutes * SECONDS_PER_MINUTE,
-        storeToken: 'hashed',
-        // Links go to the app's verify screen, which calls verifyMagicLink. The REST verify route isn't mounted.
-        sendMagicLink: async ({ email, token }) => {
-          const capture = linkCapture.getStore();
-          const origin = capture?.origin ?? appUrl();
-          const link = { email, token, url: `${origin}/auth/verify?token=${encodeURIComponent(token)}` };
-          if (capture !== undefined) {
-            capture.link = link;
-          }
-          await sendMagicLink(link);
+        appUrl: '',
+        magicLinkTtlMinutes: AUTH_DEFAULTS.magicLinkTtlMinutes,
+        deliver:
+          sendMagicLink === null
+            ? undefined
+            : ({ email, token, url }) =>
+                sendMagicLink({ email, token, url: `${linkOrigin.getStore() ?? appUrl()}${url}` }),
+        setup: setupGate,
+        oidc: {
+          clientName: 's3-artifacts-mcp',
+          canPair: ({ userId }) => mayChangeSignIn(db, userId, setupGate),
+          settings: {
+            handOffTokenTtlMinutes: AUTH_DEFAULTS.oneTimeTokenTtlMinutes,
+            providerTimeoutMs: AUTH_DEFAULTS.oidcPairingTimeoutMs,
+            providerName: AUTH_DEFAULTS.oidcName,
+            maxPairedProviders: AUTH_DEFAULTS.oidcMaxProviders,
+          },
         },
       }),
       // Keys for MCP clients, stored in Postgres so a restart does not disconnect every agent.
@@ -216,28 +186,23 @@ export function createAuth(
       }),
     ],
   });
-  // The window travels with the instance whose `canPair` it decides, so what the login page is told
-  // about it (sso/resolvers.ts) can never be another window than the one pairing is checked against.
-  return Object.assign(auth, { setupWindow });
+  // The gate travels with the instance whose `canPair` and first account it decides, so what the setup page
+  // is told about it can never be another gate than the one a claim is checked against.
+  return Object.assign(auth, { setupGate });
 }
 
-/** The better-auth instance as `createAuth` configures it, plugins included, and its setup window. */
+/** The better-auth instance as `createAuth` configures it, plugins included, and its setup gate. */
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Sends a magic link and returns it.
+ * Emails a magic link.
  *
- * @param auth - The auth instance.
+ * @param auth - The auth instance, which must be one that can email (`sendsMagicLinks`).
  * @param email - Normalized address.
  * @param [origin] - Where the caller reached the instance; the link points there.
- * @returns The link that was delivered, or null when none was. The caller decides whether it may be shown.
- *
- * @remarks
- * The first verified link on an empty instance creates its owner. Any other new address is
- * refused by the owner gate when its link is followed (auth/owner.ts).
+ * @returns Resolves once the link was delivered.
+ * @throws better-auth's SETUP_REQUIRED error on an instance with no owner.
  */
-export async function requestMagicLink(auth: Auth, email: string, origin = appUrl()): Promise<MagicLink | null> {
-  const capture: LinkCapture = { link: null, origin };
-  await linkCapture.run(capture, () => auth.api.signInMagicLink({ body: { email }, headers: new Headers() }));
-  return capture.link;
+export async function requestMagicLink(auth: Auth, email: string, origin = appUrl()): Promise<void> {
+  await linkOrigin.run(origin, () => auth.api.signInMagicLink({ body: { email }, headers: new Headers() }));
 }

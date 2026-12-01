@@ -2,7 +2,7 @@
 // token. Imported for its side effects as the very first import of index.ts, so
 // a misconfigured instance fails with a sentence rather than a stack trace.
 
-import { DEV_SECRET, PLACEHOLDER_SECRET } from './config.ts';
+import { configuredAppUrl, DEV_SECRET, envFlag, openSetup, PLACEHOLDER_SECRET, setupCode, smtpUrl } from './config.ts';
 import { AUTH_DEFAULTS } from './defaults.ts';
 
 function fatal(message: string): never {
@@ -24,6 +24,41 @@ if (process.env.NODE_ENV === 'production') {
     const renamed = process.env.JWT_SECRET ? ' JWT_SECRET is no longer read: rename it.' : '';
     fatal(
       `BETTER_AUTH_SECRET must be a random value of at least ${AUTH_DEFAULTS.minSecretLength} characters in production. Generate one with \`openssl rand -hex 32\`.${renamed}`,
+    );
+  }
+}
+
+const isSetupConfigured = setupCode() !== '' || openSetup();
+if (isSetupConfigured) {
+  // Imported here: it brings all of better-auth, which a refusal above has no use for.
+  const { setupProblem } = await import('@cubicecho/server-kit/auth');
+  const problem = setupProblem({ code: setupCode(), open: openSetup(), appUrl: configuredAppUrl() });
+  if (problem !== undefined) {
+    fatal(problem);
+  }
+}
+
+if (smtpUrl() !== null) {
+  // With no APP_URL a link is built from the address a request named, which its sender chooses: a stranger could have
+  // the owner emailed a link that hands the token to a server of theirs.
+  if (configuredAppUrl() === null) {
+    fatal('SMTP_URL needs APP_URL, the address emailed sign-in links point at.');
+  }
+  if (URL.canParse(smtpUrl() ?? '') === false) {
+    fatal('SMTP_URL is not a URL, such as smtps://user:password@mail.example.com:465.');
+  }
+  // An optional dependency: the image has it, and an install with --omit=optional does not.
+  await import('nodemailer').catch(() => {
+    fatal(
+      'SMTP_URL needs the optional package nodemailer, which is not installed. Run `npm install` without --omit=optional.',
+    );
+  });
+}
+
+for (const name of ['SECURE_LOCAL_NET', 'EXPOSE_MAGIC_LINK']) {
+  if (envFlag(process.env[name])) {
+    console.warn(
+      `[preflight] ${name} is no longer read. Sign in through a provider, an emailed link (SMTP_URL) or a device that is signed in, or make a link with \`node server/src/recover.ts\`.`,
     );
   }
 }

@@ -50,10 +50,8 @@ export interface AuthSettings {
   magicLinkTtlMinutes: number;
   /** Shortest signing secret production accepts, in characters. */
   minSecretLength: number;
-  /** Whether the network is trusted, so an address alone signs in. `SECURE_LOCAL_NET` overrides it. */
-  secureLocalNet: boolean;
-  /** Whether the link comes back in the API response outside development. `EXPOSE_MAGIC_LINK` overrides it. */
-  exposeMagicLink: boolean;
+  /** Whether anyone who can reach an instance with no owner may set it up. `OPEN_SETUP` overrides it. */
+  openSetup: boolean;
   /** How long the token an OIDC callback hands the app works: the hop from the callback to `/auth/sso`. */
   oneTimeTokenTtlMinutes: number;
   /** What the login page's OIDC button calls the provider when the setup URL names none. */
@@ -62,24 +60,17 @@ export interface AuthSettings {
   oidcPairingTimeoutMs: number;
   /** How many OIDC providers may be paired at once. */
   oidcMaxProviders: number;
-  /**
-   * How long after the server starts a provider may be paired from the login page while the instance has
-   * no owner. Past it, a restart opens it again; the owner may pair from Settings at any time.
-   */
-  ssoSetupWindowMinutes: number;
 }
 
 /** The shipped values of `AuthSettings`. */
 export const AUTH_DEFAULTS: Readonly<AuthSettings> = Object.freeze({
   magicLinkTtlMinutes: 15,
   minSecretLength: 32,
-  secureLocalNet: false,
-  exposeMagicLink: false,
+  openSetup: false,
   oneTimeTokenTtlMinutes: 3,
   oidcName: 'SSO',
   oidcPairingTimeoutMs: 10_000,
   oidcMaxProviders: 5,
-  ssoSetupWindowMinutes: 15,
 });
 
 /** API keys, which MCP clients send instead of a session. */

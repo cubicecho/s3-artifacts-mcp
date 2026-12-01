@@ -34,7 +34,7 @@ function Framed() {
   );
 }
 
-const OWNER = { id: '9c1f0a6e-5d33-4f1b-8e27-0a9b8c7d6e5f', email: 'owner@example.com' };
+const OWNER = { id: '9c1f0a6e-5d33-4f1b-8e27-0a9b8c7d6e5f', email: 'owner@example.com', emailVerified: true };
 const SERVER = { Query: { me: () => OWNER, ssoSetup: ssoServer([]).Query.ssoSetup } };
 
 const meta = {

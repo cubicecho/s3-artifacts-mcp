@@ -35,12 +35,16 @@ COPY app/package.json app/
 # --omit=optional as well as dev: better-auth and drizzle-orm name vitest,
 # drizzle-kit, PGlite and React as optional peers, which makes npm count those
 # dev tools as "devOptional" and keep them unless both are omitted (about 200 MB
-# of the image). Nothing the server loads is an optional dependency; the only
-# optional packages in the lockfile are esbuild's, rolldown's and lightningcss's
+# of the image). The one optional dependency the server loads is nodemailer, copied in
+# below; the other optional packages in the lockfile are esbuild's, rolldown's and lightningcss's
 # per-platform binaries, which are build tools, and @escape.tech/graphql-armor-types,
 # which only server-kit's /graphql could reach.
 RUN npm ci --omit=dev --omit=optional --include-workspace-root --workspace @cubicecho/s3-artifacts-mcp-db --workspace @cubicecho/s3-artifacts-mcp-server \
  && npm cache clean --force
+
+# Optional too, and the one such package the server loads: emails sign-in links, when SMTP_URL is set. It has no
+# dependencies of its own.
+COPY --from=builder /app/node_modules/nodemailer node_modules/nodemailer
 
 # The server is not compiled: Node strips the types from its TypeScript sources
 # as it loads them, so the sources are the build output.

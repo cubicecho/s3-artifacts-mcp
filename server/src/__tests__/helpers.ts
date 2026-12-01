@@ -1,13 +1,14 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { relations } from '@cubicecho/s3-artifacts-mcp-db/relations';
 import * as dbSchema from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { createSetupGate, type MagicLink, type SetupGate } from '@cubicecho/server-kit/auth';
 import { PGlite } from '@electric-sql/pglite';
 import { pushSchema } from 'drizzle-kit/api-postgres';
 import { getTableName, is, sql, Table } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { type ExecutionResult, graphql } from 'graphql';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
-import { type Auth, createAuth, type MagicLink } from '../auth/better-auth.ts';
+import { type Auth, createAuth } from '../auth/better-auth.ts';
 import { createRateLimiter, type RateLimiter } from '../auth/rate-limit.ts';
 import { appUrl } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
@@ -80,28 +81,42 @@ export interface TestAuth {
 /** What a test may change about its auth instance. */
 export interface TestAuthOptions {
   /**
-   * When the server started, which opens the setup window. Pass one long enough ago to play an instance
-   * whose window has closed.
+   * How an instance with no owner is set up.
    *
-   * @defaultValue now
+   * @defaultValue open to anyone, from now
    */
-  startedAt?: Date;
+  setupGate?: SetupGate;
+  /**
+   * Whether it can email links.
+   *
+   * @defaultValue true
+   */
+  canEmail?: boolean;
+}
+
+/** A gate anyone may pass, opened when a server started. */
+export function openGate(startedAt = new Date()): SetupGate {
+  return createSetupGate({ open: true, startedAt });
 }
 
 /**
- * better-auth over the test db, with magic links captured instead of logged.
+ * better-auth over the test db, with magic links captured instead of emailed.
  *
  * @param db - The test database.
  * @param [options] - What to change.
  */
-export function createTestAuth(db: TestDb, { startedAt }: TestAuthOptions = {}): TestAuth {
+export function createTestAuth(
+  db: TestDb,
+  { setupGate = openGate(), canEmail = true }: TestAuthOptions = {},
+): TestAuth {
   const links: MagicLink[] = [];
+  const sendMagicLink = async (link: MagicLink) => {
+    links.push(link);
+  };
   const auth = createAuth(db, {
     secret: TEST_SECRET,
-    startedAt,
-    sendMagicLink: async (link) => {
-      links.push(link);
-    },
+    setupGate,
+    sendMagicLink: canEmail ? sendMagicLink : null,
   });
   return { auth, links };
 }

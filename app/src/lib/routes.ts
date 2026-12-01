@@ -17,6 +17,8 @@ export const ROUTES = Object.freeze({
   verify: '/auth/verify',
   /** Where an OIDC sign-in lands, carrying a one-time token the server's callback minted. */
   sso: '/auth/sso',
+  /** Where a link for another device lands, carrying its token in the fragment. */
+  link: '/auth/link',
 });
 
 /** The query-string key the documents page filters by: a bucket's slug. */

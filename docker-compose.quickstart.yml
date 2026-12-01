@@ -14,6 +14,7 @@
 #   S3AM_HOST          The address you will actually open the app at — your
 #                      NAS's hostname or LAN IP, no scheme. e.g. truenas.local
 #   BETTER_AUTH_SECRET openssl rand -hex 32
+#   SETUP_CODE         openssl rand -hex 16. You type it once, to set it up.
 #   POSTGRES_PASSWORD  openssl rand -hex 24
 #   RUSTFS_PASSWORD    openssl rand -hex 24
 #   TZ                 optional, e.g. America/Chicago
@@ -30,19 +31,19 @@
 #                      https://docs.example.com. Default: http://S3AM_HOST:S3AM_PORT.
 #
 # After it starts.
-# Open http://S3AM_HOST:3005. The first account to sign in owns the instance,
-# and every other address is refused after that. The app sends no mail: the
-# sign-in link is written to the container log, and that is how you get it.
+# Open http://S3AM_HOST:3005 and set it up: the SETUP_CODE above and your email
+# address, or the code and the setup URL of an OpenID Connect provider such as
+# heautou. Whoever sets it up owns it, and every other address is refused after
+# that. The code does nothing once there is an owner.
 #
-#   docker logs -f s3-artifacts-mcp        (or the Logs tab in Portainer)
+# To sign in again later, pair a provider, set SMTP_URL, or make a link in
+# Settings → Auth on a device that is signed in. With none of those left:
 #
-# On a home network that is tedious. SECURE_LOCAL_NET=true skips the link
-# entirely — an address alone signs you in. Read the warning beside it below.
+#   docker exec s3-artifacts-mcp node server/src/recover.ts
 #
-# Or sign in through an OpenID Connect provider such as heautou: make a setup
-# URL for this app there and paste it into the login page's "Set up sign-in"
-# tab before anyone has an account (or, later, Settings → Auth, as the
-# owner).
+# On a network where nobody else can reach the port, you can go without a code:
+# remove the SETUP_CODE line below, set OPEN_SETUP=true, and set it up within 15
+# minutes of starting.
 #
 # Then add the bucket. The app reads no bucket from the environment; it is
 # added in Settings → Buckets. For the RustFS in this stack:
@@ -86,18 +87,18 @@ services:
     environment:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET — openssl rand -hex 32}
       DATABASE_URL: postgres://s3am:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/s3am
-      # The address sign-in links are built from.
+      # The address emailed sign-in links point at.
       APP_URL: ${APP_URL:-http://${S3AM_HOST:?set S3AM_HOST to this machine's hostname or LAN IP}:${S3AM_PORT:-3005}}
-      # On a LAN you control, set SECURE_LOCAL_NET=true and entering an address
-      # signs you in — no link to dig out of the log. It makes that address the
-      # entire credential, so it is wrong the moment this port is reachable from
-      # anywhere you do not control.
-      SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-false}
+      # What you type to set a new instance up. Does nothing once there is an owner.
+      SETUP_CODE: ${SETUP_CODE:?set SETUP_CODE — openssl rand -hex 16}
+      # "true" lets anyone who can reach a new instance set it up without a code,
+      # for 15 minutes after it starts. SETUP_CODE wins over it.
+      OPEN_SETUP: ${OPEN_SETUP:-false}
+      # Emails sign-in links, such as smtps://user:password@mail.example.com:465.
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
       # Behind a reverse proxy, the number of proxies in front (usually 1).
       TRUST_PROXY: ${TRUST_PROXY:-false}
-      # "true" returns the sign-in link to the login page instead of only the
-      # log. Like SECURE_LOCAL_NET, for a network you control.
-      EXPOSE_MAGIC_LINK: ${EXPOSE_MAGIC_LINK:-false}
       TZ: ${TZ:-UTC}
       NODE_ENV: production
     ports:

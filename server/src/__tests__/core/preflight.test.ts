@@ -27,7 +27,10 @@ function runPreflight(overrides: Record<string, string> = {}): { status: number 
   return { status, stderr };
 }
 
-describe('preflight', () => {
+/** A process of its own that imports better-auth takes seconds on a busy machine. */
+const SLOW_START_MS = 30_000;
+
+describe('preflight', { timeout: SLOW_START_MS }, () => {
   it('passes a complete production environment', () => {
     expect(runPreflight()).toEqual({ status: 0, stderr: '' });
   });
@@ -56,5 +59,35 @@ describe('preflight', () => {
 
   it('accepts any secret outside production', () => {
     expect(runPreflight({ NODE_ENV: 'development', BETTER_AUTH_SECRET: '' }).status).toBe(0);
+  });
+
+  it.each([
+    ['a short setup code', { SETUP_CODE: 'short' }, /SETUP_CODE is shorter/],
+    ['open setup at a public address', { OPEN_SETUP: 'true', APP_URL: 'https://docs.example.com' }, /OPEN_SETUP/],
+    ['SMTP_URL with no APP_URL', { SMTP_URL: 'smtp://mail.example.com' }, /SMTP_URL needs APP_URL/],
+    ['an SMTP_URL that is not one', { SMTP_URL: 'mail', APP_URL: 'https://docs.example.com' }, /not a URL/],
+  ])('refuses %s', (_label, overrides, message) => {
+    const { status, stderr } = runPreflight(overrides);
+    expect(status).toBe(1);
+    expect(stderr).toMatch(message);
+  });
+
+  it.each([
+    ['open setup on the LAN', { OPEN_SETUP: 'true', APP_URL: 'http://nas.local:3005' }],
+    [
+      'a code beside open setup at a public address',
+      { SETUP_CODE: 'x'.repeat(16), OPEN_SETUP: 'true', APP_URL: 'https://docs.example.com' },
+    ],
+    ['SMTP_URL with APP_URL', { SMTP_URL: 'smtps://u:p@mail.example.com:465', APP_URL: 'https://docs.example.com' }],
+  ])('accepts %s', (_label, overrides) => {
+    expect(runPreflight(overrides)).toEqual({ status: 0, stderr: '' });
+  });
+
+  it.each(['SECURE_LOCAL_NET', 'EXPOSE_MAGIC_LINK'])('says what to do instead of %s, and starts', (name) => {
+    const { status, stderr } = runPreflight({ [name]: 'true' });
+    expect(status).toBe(0);
+    expect(stderr).toContain(`${name} is no longer read`);
+    expect(stderr).toContain('recover.ts');
+    expect(runPreflight({ [name]: 'false' }).stderr).toBe('');
   });
 });

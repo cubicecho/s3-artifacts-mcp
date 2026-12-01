@@ -143,41 +143,43 @@ export function trustProxy(): boolean | number | string {
 }
 
 /**
- * Whether this instance trusts the network it is on.
+ * Reads the code an instance with no owner is set up with.
  *
- * @returns `SECURE_LOCAL_NET`, or `AUTH_DEFAULTS.secureLocalNet`.
- *
- * @remarks
- * `SECURE_LOCAL_NET` is the ecosystem-wide spelling of "there is nothing hostile between the
- * browser and this port, so do not make people prove who they are". Here that means sign-in
- * needs no link.
+ * @returns `SETUP_CODE`, or an empty string when unset: the server then makes one up and logs it.
  */
-export function secureLocalNet(): boolean {
-  return envSwitch(process.env.SECURE_LOCAL_NET, AUTH_DEFAULTS.secureLocalNet);
+export function setupCode(): string {
+  return process.env.SETUP_CODE?.trim() ?? '';
 }
 
 /**
- * Whether signing in requires following a magic link at all.
+ * Whether anyone who can reach an instance with no owner may set it up, for a while after it starts.
  *
- * @returns false when `SECURE_LOCAL_NET` is on.
+ * @returns `OPEN_SETUP`, or `AUTH_DEFAULTS.openSetup`.
  *
  * @remarks
- * Off, `requestSignIn` hands back a live session for whatever address it is given (the owner's,
- * or the first one on an empty instance). That is a deliberate convenience for a private
- * self-hosted instance, and must never be set on one exposed to the internet: the email address
- * becomes the entire credential.
+ * Safe only where nobody else can reach the port: whoever gets there first owns the instance. It does nothing once
+ * there is an owner, and `SETUP_CODE` wins over it.
  */
-export function magicLinkRequired(): boolean {
-  return secureLocalNet() === false;
+export function openSetup(): boolean {
+  return envSwitch(process.env.OPEN_SETUP, AUTH_DEFAULTS.openSetup);
 }
 
 /**
- * Whether the magic link is returned in the API response rather than only logged.
+ * Reads the mail server sign-in links are sent through.
  *
- * @returns true outside production, or when `EXPOSE_MAGIC_LINK` is on.
+ * @returns `SMTP_URL`, or null when it is unset: the instance then emails no links.
  */
-export function magicLinkExposed(): boolean {
-  return isProduction() === false || envSwitch(process.env.EXPOSE_MAGIC_LINK, AUTH_DEFAULTS.exposeMagicLink);
+export function smtpUrl(): string | null {
+  return process.env.SMTP_URL?.trim() || null;
+}
+
+/**
+ * Reads who sign-in links are from.
+ *
+ * @returns `SMTP_FROM`, or an address at the host of `APP_URL`, which preflight requires beside `SMTP_URL`.
+ */
+export function smtpFrom(): string {
+  return process.env.SMTP_FROM?.trim() || `s3-artifacts-mcp@${new URL(appUrl()).hostname}`;
 }
 
 /**

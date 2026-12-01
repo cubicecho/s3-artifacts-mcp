@@ -13,7 +13,6 @@ import { Alert } from '@/components/ui/alert';
 import { FormElement } from '@/components/ui/form-element';
 import { APP_NAME } from '@/consts';
 import { describeError } from '@/lib/error-message';
-import { formatDateTime } from '@/lib/format';
 import { queryLike } from '@/lib/query';
 
 // Pairing the instance with OIDC providers (heautou, or any that supports
@@ -26,7 +25,6 @@ export const SsoSetupQuery = graphql(`
     ssoSetup {
       canPair
       maxProviders
-      setupWindowEndsAt
       providers {
         providerId
         name
@@ -39,8 +37,8 @@ export const SsoSetupQuery = graphql(`
 `);
 
 const PairSso = graphql(`
-  mutation PairSso($setupUrl: String!) {
-    pairSso(setupUrl: $setupUrl) {
+  mutation PairSso($setupUrl: String!, $setupCode: String) {
+    pairSso(setupUrl: $setupUrl, setupCode: $setupCode) {
       canPair
       providers {
         providerId
@@ -80,19 +78,27 @@ const PAIRING_HINT = `Your provider's admin makes this for ${APP_NAME}. It works
 /**
  * The paste-and-connect form. The server decides who may pair; this only asks.
  *
+ * @param codeHint - Where the setup code is, on an instance that needs one to pair. Left out, none is asked for.
  * @param onPaired - Called with the new provider's name once it is paired.
  */
-export function PairSsoForm({ onPaired }: { onPaired?: ((name: string) => void) | undefined }) {
+export function PairSsoForm({
+  codeHint,
+  onPaired,
+}: {
+  codeHint?: string | undefined;
+  onPaired?: ((name: string) => void) | undefined;
+}) {
   const [pairSso] = useMutation(PairSso, REFETCH);
   const known = useQuery(SsoSetupQuery).data?.ssoSetup.providers ?? [];
   const [error, setError] = useState<string | null>(null);
 
   const form = useAppForm({
-    defaultValues: { setupUrl: '' },
+    defaultValues: { setupCode: '', setupUrl: '' },
     onSubmit: async ({ value, formApi }) => {
       setError(null);
       try {
-        const { data } = await pairSso({ variables: { setupUrl: value.setupUrl.trim() } });
+        const setupCode = codeHint === undefined ? null : value.setupCode.trim();
+        const { data } = await pairSso({ variables: { setupUrl: value.setupUrl.trim(), setupCode } });
         formApi.reset();
         const knownIds = new Set(known.map((provider) => provider.providerId));
         const added = data?.pairSso.providers.find((provider) => knownIds.has(provider.providerId) === false);
@@ -107,6 +113,17 @@ export function PairSsoForm({ onPaired }: { onPaired?: ((name: string) => void) 
     <form.AppForm>
       <FormElement onSubmit={() => form.handleSubmit()} className="gap-4">
         {error ? <Alert variant="destructive" title="Could not pair" description={error} /> : null}
+        {codeHint === undefined ? null : (
+          <InputField
+            form={form}
+            name="setupCode"
+            label="Setup code"
+            description={codeHint}
+            autoComplete="off"
+            required
+            validators={{ onSubmit: ({ value }) => (value.trim() ? undefined : 'Enter the setup code') }}
+          />
+        )}
         <InputField
           form={form}
           name="setupUrl"
@@ -166,7 +183,7 @@ export function SsoSettings() {
     <CardLayout
       level={2}
       title="Sign-in"
-      description="People can always sign in with an emailed link. Each OpenID Connect provider paired here adds a button for it on the login page."
+      description="Each OpenID Connect provider paired here adds a button for it on the login page."
       contentClassName="gap-4"
       contentSlot={
         <>
@@ -195,7 +212,7 @@ export function SsoSettings() {
                         content="Unpair"
                         loading={unpairing === provider.providerId}
                         title={`Unpair ${provider.name}?`}
-                        description={`Its button leaves the login page and ${APP_NAME}'s client is deleted at the provider. Accounts stay, and can still sign in with an emailed link or another provider.`}
+                        description={`Its button leaves the login page and ${APP_NAME}'s client is deleted at the provider. Your account stays. Make sure you can still sign in another way: another provider, an emailed link, or a device that is signed in.`}
                         confirmLabel="Unpair"
                         onConfirm={() => void unpair(provider.providerId)}
                       />
@@ -217,14 +234,4 @@ export function SsoSettings() {
       }
     />
   );
-}
-
-/**
- * Says when pairing from the login page closes, for an instance with no owner.
- *
- * @param endsAt - `ssoSetup.setupWindowEndsAt`.
- * @returns The time, written out.
- */
-export function setupWindowEnd(endsAt: string | null | undefined): string {
-  return endsAt ? formatDateTime(endsAt) : 'a few minutes after it started';
 }

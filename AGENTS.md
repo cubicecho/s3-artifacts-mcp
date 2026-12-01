@@ -49,7 +49,7 @@ As Engrafo, minus OCR, pgvector and the embedding model.
 | API | graphql-yoga 6 on Express 5, drizzle-graphql generated schema + SDL extensions |
 | Database | Drizzle `1.0.0-rc.5` + PostgreSQL 18 (`postgres-js`); PGlite 0.5 in tests only |
 | Auth | better-auth (magic link, api-key plugin), `@better-auth/sso` with `@cubicecho/better-auth-oidc-pairing` (OIDC providers paired from a setup URL) |
-| Shared server code | `@cubicecho/server-kit` (static files, database boot, id columns, schema checks) |
+| Shared server code | `@cubicecho/server-kit` (sign-in and setup, static files, database boot, id columns, schema checks) |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage` |
 | MCP | `@modelcontextprotocol/sdk`, stateless Streamable HTTP, hand-written tools |
 | Testing | Vitest (node on PGlite, dom), Storybook + Playwright |
@@ -74,21 +74,22 @@ s3-artifacts-mcp/
 │       │   ├── *.tsx        # cubeui shells (PageLayout, CardLayout, SidebarLayout, LoadState, …)
 │       │   ├── layouts/     # app-layout (the sidebar shell around every signed-in page), require-auth
 │       │   └── domain/      # bucket-tree, bucket-sidebar, upload-panel, upload-dialog, document-preview-card, document-details-card,
-│       │                    #   rename-document-dialog, move-document-dialog, document-move-status, bucket-settings, bucket-form-dialog, bucket-secret-dialog, bucket-test-report, sso-pairing (the providers card and the paste form), api-key-settings,
+│       │                    #   setup-instance (the setup page, and what its owner sees next), account-card, device-link-card, rename-document-dialog, move-document-dialog, document-move-status, bucket-settings, bucket-form-dialog, bucket-secret-dialog, bucket-test-report, sso-pairing (the providers card and the paste form), api-key-settings,
 │       │                    #   document-share-links, share-link-dialog, share-link-list, share-link-settings, link-expiry-field, general-settings, mcp-settings,
 │       │                    #   document-table, document-filter-bar, document-tags-card, tag-chip, tag-picker, tag-form-dialog, bulk-tag-dialog,
 │       │                    #   and the stories' mock servers (*-fixtures.ts)
-│       ├── routes/          # login, verify, sso, settings (Buckets, Share links, MCP, General, Auth, API keys, Appearance), documents (/), document (/documents/:id), tags (/tags)
+│       ├── routes/          # login, verify, sso, link, settings (Buckets, Share links, MCP, General, Auth, API keys, Appearance), documents (/), document (/documents/:id), tags (/tags)
 │       ├── lib/             # apollo, auth, library (the tree's and list's one query), document-filters, tags, upload, upload-limit, share-links, content-url, mcp, settings-tabs, page, cn()
 │       └── main.tsx         # Providers + the router
 ├── server/                  # GraphQL API (port 3005)
 │   ├── __generated__/       # Generated SDL (not committed)
 │   └── src/
+│       ├── recover.ts       # The recovery command: prints a sign-in link for the owner
 │       ├── index.ts         # Boot only: preflight, wait for Postgres, migrate, createApp, listen, stop on a signal
 │       ├── core/            # config, defaults, wire, errors, postgres-errors, validation, context, preflight, limiter, preload-env, secrets
 │       ├── http/            # app (createApp), health, shutdown, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
 │       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
-│       ├── auth/            # better-auth (with the owner gate), owner, admin, rate-limit, resolvers
+│       ├── auth/            # better-auth (with the owner gate), owner, email, recovery, throttle, rate-limit, admin, resolvers
 │       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin)
 │       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys; bucket-limit (which buckets a key reaches)
 │       ├── buckets/         # presets, input (validation, slugs), test (the connection probe), sdl, resolvers
@@ -157,8 +158,8 @@ what is about the network.** Everything else is a setting in the UI.
 | `APP_URL` (optional) | Magic-link and OIDC redirect URLs. |
 | `PORT` (optional) | Listening port. |
 | `TRUST_PROXY` (optional) | The sign-in throttle needs it before anyone is signed in. |
-| `SECURE_LOCAL_NET` (optional) | Sign-in without a link. It must not be switchable from a UI it unlocks. |
-| `EXPOSE_MAGIC_LINK` (optional) | The sign-in link in the API response in production. The same reason as `SECURE_LOCAL_NET`. |
+| `SETUP_CODE`, `OPEN_SETUP` (optional) | Who may set up an instance that has no owner to ask. |
+| `SMTP_URL`, `SMTP_FROM` (optional) | Emails the links people sign in with. |
 | `DB_CONNECT_TIMEOUT_MS` (optional) | Boot, before the database answers. |
 
 - **Don't add an env var for a setting.** A value the owner may change goes in
@@ -201,13 +202,12 @@ The rules are in `cubicecho_backend` → `schema.md`. What is particular here:
 
 ## Rules that carry weight
 
-**One owner (D1).** The first account to sign in owns the instance, and every
+**One owner (D1).** Whoever sets the instance up owns it, and every
 other address is refused. The gate is better-auth's
 `databaseHooks.user.create.before` in `auth/better-auth.ts`, so it holds for
 magic link and OIDC alike. It refuses with `FORBIDDEN` and the message "this
 instance already has an owner". That is an instance-level refusal with no row to
-hide, so `FORBIDDEN` is right there. While there are no users, the login page
-says "the first account to sign in owns this instance". **One owner is a gate at
+hide, so `FORBIDDEN` is right there. **One owner is a gate at
 sign-up, not an assumption in queries:** every user table carries `user_id` and
 is scoped by it, so multi-user later is additive. Never read "the" user, and
 never skip the scope because there is only one.
@@ -220,8 +220,8 @@ make it pass. Server-decided columns (`user_id`) go in `contextValues`.
 
 **Report `NOT_FOUND`, never `FORBIDDEN`, for a row.** A row that doesn't exist
 or isn't the caller's answers `NOT_FOUND`, and so does an id that is not a
-UUID. `FORBIDDEN` is only for instance-level refusals: the owner gate, and
-pairing SSO as anyone but the owner.
+UUID. `FORBIDDEN` is only for instance-level refusals: the owner gate,
+setting up without the code, and pairing SSO as anyone but the owner.
 
 **Codes everywhere.** Every failure a client reads is a `GraphQLError` whose code
 is a member of `ErrorCode` (`core/errors.ts`). Tests compare against `ErrorCode`,
@@ -232,8 +232,32 @@ not a string. Caught values are read with `errorMessage(error)`.
 (`ctx.auth`). The only REST routes are the two legs of an OIDC sign-in.
 Passwords are off. better-auth's own rate limiter never runs for `auth.api.*`
 calls, so every sign-in mutation calls `throttle` first, keyed by client
-address (`TRUST_PROXY`) and by email. Magic links go to the server log, because
-there is no mail provider.
+address (`TRUST_PROXY`) and by email. Links are emailed through `SMTP_URL`, and an
+instance without it has no magic-link plugin at all (`sendsMagicLinks`). **A link is
+never logged and never in a response.** `SMTP_URL` needs `APP_URL` (preflight): with
+no `APP_URL` a link takes its address from the request, which a stranger chooses.
+nodemailer is an optional dependency, imported by the first link, and the Dockerfile
+copies it in because the image omits optional packages.
+
+**An instance with no owner is set up through a gate** (server-kit's
+`createSetupGate`, built once in `index.ts`, on the instance as `auth.setupGate`).
+A code is needed, `SETUP_CODE` or one made up at each start and logged, unless
+`OPEN_SETUP` opens it for 15 minutes; a code wins over that. `setUp` makes the owner.
+Rules that are easy to break:
+
+- **The first account comes from `setUp` or an OIDC callback, and nothing else.** The
+  kit's `setupPlugin` hook runs before this app's `refuseSecondUser`. Until then no
+  link is emailed.
+- **Guessing the code is throttled on one budget**, `AuthFlow.SetUp`, shared by
+  `setUp` and a signed-out `pairSso`. A new place that takes the code shares it.
+- **`authConfig.setup` never says the code**, only whether one is needed and whether
+  it is in the log.
+- **The owner's address is unverified**, so the setup page asks for it twice and
+  `changeEmail` fixes it until a link or a provider verifies it.
+- **Getting back in** is a provider, an emailed link, a link from `createSignInLink`
+  (a session's, once, 15 minutes, stored as a hash, its token in the URL's fragment),
+  or `recover.ts`, which makes the same link for the owner and never an account.
+- Tests set up through `createTestAuth(db, { setupGate })`, which is open by default.
 
 **Sessions are always in Postgres.** There is no `SESSION_STORE` and no
 in-memory store, so a restart signs nobody out. Don't add a memory store back,
@@ -242,11 +266,10 @@ for speed or for tests: tests run on PGlite.
 **OIDC comes only from pairing in the UI.** There are no `OIDC_*` env vars (the
 plugin's `pinned` option is not passed, so the plugin leaves an `env` row alone, and
 one written by another build is listed as `ENV` and cannot be unpaired here). A setup URL
-(`<issuer>#setup=<token>&name=<name>`) is pasted on the login page while there
-is no owner and the setup window is open, or in Settings → Auth by the owner at any
-time. The work is
+(`<issuer>#setup=<token>&name=<name>`) is pasted on the setup page with the
+setup code, or in Settings → Auth by the owner at any time. The work is
 `@cubicecho/better-auth-oidc-pairing`'s (1.1), on top of `@better-auth/sso`
-(`oidcPairingPlugins` in `auth/better-auth.ts`): it registers the app by Dynamic
+(server-kit's `signInPlugins` in `auth/better-auth.ts`): it registers the app by Dynamic
 Client Registration (RFC 7591), keeps the provider as an `sso_providers` row,
 deletes the client at the provider on unpair (RFC 7592) and forgets the row
 even when the provider is unreachable. The setup token is never logged or
@@ -259,18 +282,9 @@ stored. Rules that are easy to break:
   boot: a bad table fails the boot, not the first sign-in.
 - **Who may pair is `mayChangeSignIn` (`auth/owner.ts`)**, which the plugin asks with
   the session it reads from the request's headers: the owner, at any time; with no
-  owner, anyone, but only inside the setup window. So a hand-written resolver hands
+  owner, whoever the gate lets in (`setupGate.as(code, …)` in `pairSso`). So a hand-written resolver hands
   `auth.api` the caller's headers, and tests send a real session
   (`createSessionToken`), not only a `userId`.
-- **The setup window** opens when the server starts and lasts
-  `AUTH_DEFAULTS.ssoSetupWindowMinutes` (15). `index.ts` captures `startedAt` first
-  thing and passes it to `createAuth`, which opens it (`openSetupWindow`) and puts it
-  on the instance as `auth.setupWindow`, so the window `canPair` checks and the one
-  `ssoSetup.setupWindowEndsAt` reports are the same object. Tests pass `startedAt`
-  to `createTestAuth`. It is a tunable, never an env var; a restart is how an
-  operator opens it again. A refusal with no owner is FORBIDDEN with
-  `extensions.reason` `SETUP_WINDOW_CLOSED`, and the login page says to restart or
-  to sign in by link and pair from Settings. `SECURE_LOCAL_NET` does not touch it.
 - **Anything that builds a URL gets `forwardedHeaders(ctx.origin, …)`** (`http/forwarded.ts`):
   pairing, which registers the redirect URI, and the two browser legs in `http/sso.ts`.
   With no `APP_URL` the base URL is per request, from those headers. Yoga's headers are
@@ -280,12 +294,11 @@ stored. Rules that are easy to break:
   `authConfig.ssoProviders: [SsoProvider!]!` (`providerId`, `name`, `signInPath`),
   `ssoSetup: SsoSetup!` (`providers: [SsoProviderSetup!]!` with `providerId`, `name`,
   `source: SsoSource` (`PAIRED`, `ENV`), `issuer` (null unless `canPair`),
-  `redirectUri`; then `canPair`, `maxProviders`, `setupWindowEndsAt`, null once there is
-  an owner), `pairSso(setupUrl): SsoSetup!`, `unpairSso(providerId): SsoSetup!` and
+  `redirectUri`; then `canPair`, `maxProviders`), `pairSso(setupUrl, setupCode): SsoSetup!`, `unpairSso(providerId): SsoSetup!` and
   `verifyOneTimeToken` (the plugin's `verifyOidcSignIn`). The plugin's codes map in
   `pairingError`, with the code as `extensions.reason`: `NOT_ALLOWED_TO_PAIR` and
   `SET_BY_ENVIRONMENT` are FORBIDDEN, `ALREADY_PAIRED` (the same issuer) and
-  `TOO_MANY_PROVIDERS` are CONFLICT, `NO_SUCH_PROVIDER` is NOT_FOUND, `RATE_LIMITED` is
+  `TOO_MANY_PROVIDERS` are CONFLICT (with no owner, the kit's `SetupRefusal` instead), `NO_SUCH_PROVIDER` is NOT_FOUND, `RATE_LIMITED` is
   TOO_MANY_REQUESTS, and the other pairing failures are BAD_USER_INPUT.
 - **The sign-in starts at `/api/auth/oidc-pairing/sign-in/<id>`** and comes back to
   `/api/auth/sso/callback/<id>`, the redirect URI each pairing registers. It ends on
@@ -310,8 +323,8 @@ Details are in `cubicecho_backend` → `sso.md` and the plugin's README.
 
 **API keys are minted only by a session.** They are better-auth's api-key
 plugin, prefix `s3a_`, minted with `rateLimitEnabled: false` (the plugin's
-default of ten a day starves an agent). A key cannot mint its successor, and
-`SECURE_LOCAL_NET` never waives a key. A key reaches only the MCP endpoints; a
+default of ten a day starves an agent). A key cannot mint its successor or a
+sign-in link, and nothing waives one. A key reaches only the MCP endpoints; a
 session reaches only `/graphql` and `/api`.
 
 **A key may be limited to buckets, and an unreadable limit reaches none**
@@ -321,10 +334,6 @@ exists without it; null is every bucket. Read it with `parseBucketLimit` from th
 column, never from better-auth's parsed copy, which answers null for a limit it
 cannot parse. A bucket outside the limit answers the 404 of an unknown slug. A
 deleted bucket stays in the limit and matches nothing, so a key never widens.
-
-**`SECURE_LOCAL_NET` makes an address the whole credential.** `requestSignIn`
-returns a live session for whatever address it is handed. It is for a LAN you
-control, and the boot warning says so.
 
 **The app is built in one place and booted in another.** `createApp(deps)` in
 `http/app.ts` returns the Express app with nothing listening. `index.ts` is the
@@ -350,8 +359,9 @@ member name. No module states a tunable of its own. The shape is in
 `cubicecho_typescript` → "Defaults".
 
 **Every log line says where it came from**: `[server]`, `[db]`, `[auth]`,
-`[sso]`, `[preflight]`. No emoji. Never log secrets or setup tokens. The magic
-link is logged on its one line, and nowhere else.
+`[sso]`, `[setup]`, `[preflight]`. No emoji. Never log secrets, setup tokens or
+sign-in links. The setup code the server made up is logged on its one line, while
+there is no owner, and nowhere else.
 
 **`UNAUTHENTICATED` means the session expired.** The client drops its token on
 it and goes to `/login`. A bad magic link is `BAD_USER_INPUT`, which must not
@@ -381,7 +391,7 @@ upstream. Write cubeui the way cubeui is written:
 
 **The shell owns the sidebar; pages own their headers.** `AppLayout` wraps
 everything inside `RequireAuth`, so "signed in" and "has the sidebar" cannot
-drift apart. `/login`, `/auth/verify` and `/auth/sso` are a
+drift apart. `/login`, `/auth/verify`, `/auth/sso` and `/auth/link` are a
 `CenteredCardLayout` each. Adding a screen means a route in `main.tsx` and an
 entry in `NAV_ITEMS`. Two things are easy to break:
 
@@ -548,7 +558,7 @@ easy to break:
 
 - **The key first, then the bucket.** `endpoint.ts` reads an `s3a_` key from
   `x-api-key` or `Authorization: Bearer` and nothing else: not a cookie, not a
-  session token, and `SECURE_LOCAL_NET` never waives it. Without a valid key
+  session token, and nothing waives it. Without a valid key
   every request is 401, so a stranger learns nothing about slugs. With one, an
   unknown slug, another owner's bucket, a bucket with `mcp_enabled` off and one
   outside the key's limit all answer the same 404.
@@ -675,7 +685,8 @@ query; anything that adds or removes a bucket or document refetches it
 published, so `shadcn add` can update it. `biome.json` turns lint and format off
 there. The cubeui shells one level up are the same.
 
-**From `@cubicecho/server-kit` come** `/http`'s `createStaticHandler` (404 for a
+**From `@cubicecho/server-kit` come** `/auth`'s sign-in plugins, setup gate and
+sign-in links, `/http`'s `createStaticHandler` (404 for a
 hashed file that is gone, never `index.html`, which a cache would keep for a year;
 500 for a file it cannot read), `/db`'s `prepareDatabase`, `/columns`' `id()` and
 `/testing`'s two schema checks. The rest is still this repo's own.
@@ -709,8 +720,8 @@ match that name; it needs a real bucket to have run, never an in-memory one.
 and drizzle-orm name vitest, drizzle-kit, PGlite and React as optional peers,
 which npm marks `devOptional` and keeps unless both kinds are omitted: about
 200 MB of build tools. The only optional-only packages in the lockfile are
-esbuild's, rolldown's and lightningcss's platform binaries, and
-`@escape.tech/graphql-armor-types`, which only the kit's `/graphql` could reach. A runtime
+esbuild's, rolldown's and lightningcss's platform binaries, `@escape.tech/graphql-armor-types`, which only the kit's `/graphql` could reach, and
+nodemailer, which the Dockerfile copies in. A runtime
 dependency that needs an optional package would lose it here: check the
 lockfile before adding one, and `docker run --rm --entrypoint ls <image>
 node_modules` after.
@@ -736,7 +747,7 @@ The rules are in `cubicecho_frontend` → `testing.md`. What is particular here:
   `tagServer` (tags over another server's documents, whose `tags` are its own
   objects, so a rename shows on every document), `taggingServer` (documents
   and tags together) and `ssoServer` (OIDC providers, with an `SsoCaller` that
-  plays the owner, a new instance inside or after its setup window, or a stranger). `mergeResolvers` lays one over another. Every document
+  plays the owner, a new instance with each kind of setup, or a stranger; `setUp` takes `SETUP_CODE`). `mergeResolvers` lays one over another. Every document
   fixture has `tags`, since `Library` asks for them.
 - **There are two ways to give a story a server**, under
   `parameters.apolloClient` (`app/.storybook/graphql.tsx`). `mocks` is Apollo's

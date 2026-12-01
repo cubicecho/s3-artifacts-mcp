@@ -2,24 +2,22 @@ import { useQuery } from '@apollo/client/react';
 import { Link, useSearchParams } from 'react-router';
 import { graphql } from '@/__generated__';
 import { CardLayout } from '@/components/card-layout';
+import { AccountCard } from '@/components/domain/account-card';
 import { ApiKeySettings } from '@/components/domain/api-key-settings';
-import { LogOut } from '@/components/domain/app-icons';
 import { BucketSettings } from '@/components/domain/bucket-settings';
+import { DeviceLinkCard } from '@/components/domain/device-link-card';
 import { GeneralSettings } from '@/components/domain/general-settings';
 import { McpSettings } from '@/components/domain/mcp-settings';
 import { ShareLinkSettings } from '@/components/domain/share-link-settings';
 import { SsoSettings } from '@/components/domain/sso-pairing';
 import { LoadState } from '@/components/load-state';
 import { PageLayout } from '@/components/page-layout';
-import { PropertyList, PropertyRow } from '@/components/property-list';
-import { Button } from '@/components/ui/button';
 import { Settings } from '@/components/ui/icons';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ThemePicker } from '@/components/ui/theme-picker';
 import { FULL_WIDTH_BODY } from '@/lib/page';
 import { queryLike } from '@/lib/query';
 import { SETTINGS_TAB_PARAM, SETTINGS_TABS, settingsTabOf, tabSearch } from '@/lib/settings-tabs';
-import { useSignOut } from '@/lib/sign-out';
 import { cn } from '@/lib/utils';
 
 const SettingsPage = graphql(`
@@ -27,6 +25,7 @@ const SettingsPage = graphql(`
     me {
       id
       email
+      emailVerified
     }
   }
 `);
@@ -40,7 +39,6 @@ const SettingsPage = graphql(`
  * @returns The settings page.
  */
 export function SettingsRoute() {
-  const signOut = useSignOut();
   const result = useQuery(SettingsPage);
   const { data } = result;
   const [params] = useSearchParams();
@@ -95,15 +93,8 @@ export function SettingsRoute() {
                 </TabsContent>
 
                 <TabsContent value="auth" className="flex flex-col gap-6">
-                  <CardLayout
-                    level={2}
-                    title="Account"
-                    description="You own this instance. Signing out forgets this browser's session; signing back in needs only your address."
-                    contentSlot={<PropertyList contentSlot={<PropertyRow label="Email" value={data.me.email} />} />}
-                    footerActionsSlot={
-                      <Button variant="outline" iconSlot={<LogOut />} content="Sign out" onClick={signOut} />
-                    }
-                  />
+                  <AccountCard email={data.me.email} emailVerified={data.me.emailVerified} />
+                  <DeviceLinkCard />
                   <SsoSettings />
                 </TabsContent>
 

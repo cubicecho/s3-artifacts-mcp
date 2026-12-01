@@ -147,7 +147,8 @@ network rather than the app:
 | `APP_URL` (optional) | Magic-link and OIDC redirect URLs. |
 | `PORT` (optional) | Listening port. |
 | `TRUST_PROXY` (optional) | Network fact, needed by the sign-in throttle before anyone is signed in. |
-| `SECURE_LOCAL_NET` (optional) | Sign-in without a link on a trusted LAN. It must not be switchable from a UI it unlocks. |
+| `SETUP_CODE`, `OPEN_SETUP` (optional) | Who may set up an instance that has no owner to ask. |
+| `SMTP_URL`, `SMTP_FROM` (optional) | Emails sign-in links. |
 | `DB_CONNECT_TIMEOUT_MS` (optional) | Boot, before the database answers. |
 
 Everything Engrafo reads from `S3_*`, `MAX_UPLOAD_BYTES`, `OIDC_*` and
@@ -298,7 +299,7 @@ Better-auth's tables (users, sessions, verification, apikeys) as Engrafo.
 - **Endpoint:** `/mcp/b/:slug`, stateless Streamable HTTP like Engrafo's `/mcp`, mounted before the static handler.
   - An unknown slug or a bucket with `mcp_enabled` off answers the same 404.
   - Every tool re-reads the bucket row per call, so switching it off takes effect on the next call (Engrafo's `loadMcpAccess` rule).
-- **Auth:** an API key in `Authorization: Bearer` or `x-api-key`, never a session, and `SECURE_LOCAL_NET` does not waive it. A key may be limited to chosen buckets when it is made; any other bucket is the same 404.
+- **Auth:** an API key in `Authorization: Bearer` or `x-api-key`, never a session, and nothing waives it. A key may be limited to chosen buckets when it is made; any other bucket is the same 404.
   - Keys are better-auth's api-key plugin with prefix `s3a_` and the plugin's rate limit off.
   - Only a session can create or revoke keys.
 - **Read tools** (always on):
@@ -352,7 +353,7 @@ Better-auth's tables (users, sessions, verification, apikeys) as Engrafo.
 
 ## Auth and the single owner (D1)
 
-- **Sign-in methods:** Engrafo's magic link (to the server log; `SECURE_LOCAL_NET` signs in directly) and OIDC pairing from a setup URL.
+- **Sign-in methods:** setting a new instance up with a code, OIDC pairing from a setup URL, emailed links when `SMTP_URL` is set, and one-time links from a signed-in device or the recovery command. (Until 4.0.0: a magic link in the server log, and `SECURE_LOCAL_NET`.)
 - **The owner gate:**
   - On a fresh instance, the login page says "the first account to sign in owns this instance".
   - better-auth's `databaseHooks.user.create.before` refuses a second user, so no other address can sign up through either method.

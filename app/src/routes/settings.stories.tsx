@@ -29,7 +29,7 @@ function at(tab: string) {
 const RESOLVERS = {
   Query: {
     ...bucketServer([]).resolvers.Query,
-    me: () => ({ id: '9c1f0a6e-5d33-4f1b-8e27-0a9b8c7d6e5f', email: 'owner@example.com' }),
+    me: () => ({ id: '9c1f0a6e-5d33-4f1b-8e27-0a9b8c7d6e5f', email: 'owner@example.com', emailVerified: true }),
     ...ssoServer([]).Query,
     apiKeys: () => [],
   },
