@@ -1,3 +1,13 @@
+# [4.1.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v4.0.0...v4.1.0) (2026-12-05)
+
+### Bug Fixes
+
+* **server:** log an unreadable static file through console.error at the time ([ff26ed8](https://github.com/cubicecho/s3-artifacts-mcp/commit/ff26ed80313c7cbd540db7f3cb8daae3e0f657ea))
+
+### Features
+
+* **mcp:** serve the bucket endpoints on mcp-host, for both protocol eras ([ee06a59](https://github.com/cubicecho/s3-artifacts-mcp/commit/ee06a598eba255fa961a35c6300a506edf4890cd))
+
 # [4.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v3.0.0...v4.0.0) (2026-12-01)
 
 * feat!: set up and sign in from the app ([1976b8c](https://github.com/cubicecho/s3-artifacts-mcp/commit/1976b8cb28f8d0f2a5b577070ddac8abe9c1916b))
