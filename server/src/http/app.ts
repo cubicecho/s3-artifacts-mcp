@@ -67,7 +67,8 @@ export function createApp({ staticDir, fetch: fetchUrl = fetch, mcp = createMcpD
   // Each bucket's MCP endpoint, before the static handler as well.
   mountMcp(app, { ...deps, fetch: fetchUrl }, mcp);
   if (staticDir !== undefined) {
-    app.use(createStaticHandler(staticDir));
+    // The kit binds its default log (console.error) when the handler is built; this looks it up per line instead.
+    app.use(createStaticHandler(staticDir, { log: (message, error) => console.error(message, error) }));
   }
   return app;
 }
