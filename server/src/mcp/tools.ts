@@ -1,15 +1,13 @@
 import { buffer } from 'node:stream/consumers';
+import type { CallToolResult, McpServer } from '@cubicecho/mcp-host';
 import {
   type Bucket,
   type Document,
   ShareLinkCreator,
   ShareLinkPermission,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult, ContentBlock } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { describeBytes } from '../app-settings/app-settings.ts';
-import { version } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { DOCUMENT_DEFAULTS, MCP_DEFAULTS, SHARE_LINK_DEFAULTS, TAG_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/errors.ts';
@@ -71,6 +69,9 @@ export interface McpDeps {
   /** The endpoint's bucket, as it was when the request arrived. Each tool reads it again. */
   bucket: Bucket;
 }
+
+/** One block of a tool result's content. */
+type ContentBlock = CallToolResult['content'][number];
 
 /** A tool's answer: the JSON it returns, and any content that goes after it. */
 interface ToolAnswer {
@@ -158,7 +159,7 @@ async function run(body: () => Promise<ToolAnswer>): Promise<CallToolResult> {
  * @param bucket - The endpoint's bucket.
  * @returns The instructions.
  */
-function instructionsFor(bucket: Bucket): string {
+export function instructionsFor(bucket: Bucket): string {
   const reach = `Files in the owner's bucket "${bucket.name}". Only this bucket is reachable here.`;
   if (bucket.mcpWritable === false) {
     return `${reach} It is shared read-only: list_documents, get_document and list_tags read it.`;
@@ -172,17 +173,13 @@ function instructionsFor(bucket: Bucket): string {
 }
 
 /**
- * Builds the MCP server for one request to one bucket's endpoint. Stateless: everything lives in Postgres and the
- * bucket, so a server per request costs only the tool list.
+ * Registers one bucket endpoint's tools on the server mcp-host built for this request. Stateless: everything lives in
+ * Postgres and the bucket, so a server per request costs only the tool list.
  *
+ * @param server - The fresh instance for this request.
  * @param deps - The call's context, the key's owner and the endpoint's bucket.
- * @returns The server, with its tools registered.
  */
-export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
-  const server = new McpServer(
-    { name: MCP_SERVER_NAME, version: version() },
-    { instructions: instructionsFor(bucket) },
-  );
+export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDeps): void {
   /** The bucket as it is now. */
   const reread = () => currentBucket(ctx.db, userId, bucket.id);
   /** The bucket as it is now, refusing when it is read-only. */
@@ -219,7 +216,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
     {
       title: 'List documents',
       description: `The documents in this bucket, newest first, ${pageSize} at most a call: id, title, filename, type, size, when each was added and its tags. When there are more, \`nextCursor\` is set: pass it as \`cursor\` for the next page.`,
-      inputSchema: {
+      inputSchema: z.object({
         title: z.string().trim().min(1).optional().describe('Only titles containing this, ignoring case'),
         contentType: z
           .string()
@@ -236,7 +233,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
           .describe('`any` (the default): a document with at least one of `tags`. `all`: only one with every one'),
         limit: z.number().int().min(1).max(pageSize).default(pageSize),
         cursor: z.string().optional().describe('`nextCursor` from the page before'),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
@@ -258,7 +255,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
     {
       title: 'Read a document',
       description: `One document's details, then its content: text up to ${describeBytes(inlineTextBytes)} as text, an image or PDF up to ${describeBytes(inlineBinaryBytes)} as an embedded resource. Anything larger or of another type comes back as its details and a note.`,
-      inputSchema: { id: z.string().describe('The document id, from list_documents') },
+      inputSchema: z.object({ id: z.string().describe('The document id, from list_documents') }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ({ id }) =>
@@ -288,7 +285,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
       title: 'List tags',
       description:
         "The tags in use in this bucket, and the owner's unused ones, by name, with each one's colour and how many documents in this bucket carry it. A name matches ignoring case.",
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () =>
@@ -298,7 +295,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
   );
 
   if (bucket.mcpWritable === false) {
-    return server;
+    return;
   }
 
   server.registerTool(
@@ -306,7 +303,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
     {
       title: 'Upload text as a document',
       description: `Stores text you wrote (markdown, HTML, CSV, JSON, code) as a new document, up to ${describeBytes(inlineUploadBytes)} of UTF-8, and with \`share\` makes a share link for it in the same call. A text type with no charset is stored with \`charset=utf-8\`. For a file on disk, or anything binary, use create_upload. ${HAND_OVER}`,
-      inputSchema: {
+      inputSchema: z.object({
         filename: z
           .string()
           .max(filenameMaxLength)
@@ -315,7 +312,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
         text: z.string().describe('The whole file'),
         tags: newTagsSchema,
         share: shareSchema.optional(),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ share, tags = [], ...upload }) =>
@@ -333,7 +330,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
     {
       title: 'Start a file upload',
       description: `Starts uploading a file from your disk (a PDF, image, archive; anything binary or large): it answers with \`uploadUrl\`, a presigned PUT straight to the bucket that works for ${uploadUrlTtlMinutes} minutes, and \`curl\`, the command that sends the file to it. Replace ${FILE_PLACEHOLDER} with the file's path and run it, then call complete_upload with \`documentId\`. The PUT must send exactly \`headers\` and \`size\` bytes. Pass \`share\` to complete_upload, then give the user \`shareLink.url\` and say when it stops working (\`shareLink.expiresAt\`). ${LINK_NATURE}`,
-      inputSchema: {
+      inputSchema: z.object({
         filename: z
           .string()
           .max(filenameMaxLength)
@@ -341,7 +338,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
         contentType: z.string().max(contentTypeMaxLength).describe('Its MIME type: `application/pdf`, `image/png`'),
         size: z.number().int().positive().describe("The file's exact length in bytes"),
         tags: newTagsSchema,
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     ({ tags = [], ...upload }) =>
@@ -366,10 +363,10 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
     {
       title: 'Finish a file upload',
       description: `Finishes an upload once its file has been sent to the URL create_upload gave: the bucket's copy is checked against the size declared and hashed, and the document is ready. With \`share\` it also makes a share link. Calling it again on a finished upload answers the document again. ${HAND_OVER}`,
-      inputSchema: {
+      inputSchema: z.object({
         documentId: z.string().describe('`documentId` from create_upload'),
         share: shareSchema.optional(),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     ({ documentId, share }) =>
@@ -385,7 +382,7 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
     {
       title: 'Share a document',
       description: `Makes a share link for a document already in the bucket. Fields left out take the owner's defaults. ${HAND_OVER}`,
-      inputSchema: { id: z.string().describe('The document id, from list_documents'), ...shareSchema.shape },
+      inputSchema: z.object({ id: z.string().describe('The document id, from list_documents'), ...shareSchema.shape }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ id, ...share }) =>
@@ -402,11 +399,11 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
       title: 'Tag a document',
       description:
         'Puts tags on a document in this bucket and takes tags off it, by name, ignoring case. A name in `add` the owner has no tag for makes one; a name in `remove` that is not on it is no matter. Answers the document with its tags.',
-      inputSchema: {
+      inputSchema: z.object({
         id: z.string().describe('The document id, from list_documents'),
         add: tagNamesSchema.optional().describe('Tags to put on it'),
         remove: tagNamesSchema.optional().describe('Tags to take off it'),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     ({ id, add = [], remove = [] }) =>
@@ -418,8 +415,6 @@ export function createMcpServer({ ctx, userId, bucket }: McpDeps): McpServer {
         return { data: { document: await view(now, document) } };
       }),
   );
-
-  return server;
 }
 
 /**

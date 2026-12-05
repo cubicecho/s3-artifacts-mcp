@@ -16,9 +16,11 @@
     "@better-auth/api-key": "^1.7.28",
     "@better-auth/sso": "^1.7.28",
     "@cubicecho/better-auth-oidc-pairing": "^1.1.0",
+    "@cubicecho/mcp-host": "^1.0.0",
     "@cubicecho/s3-artifacts-mcp-db": "*",
-    "@cubicecho/server-kit": "^0.8.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@cubicecho/server-kit": "^0.20.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@vantreeseba/drizzle-graphql": "^19.1.1",
     "better-auth": "^1.7.28",
     "drizzle-orm": "1.0.0-rc.5",
@@ -29,6 +31,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/express": "^5.0.6",
     "jose": "^6.2.13"
   },

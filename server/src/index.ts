@@ -24,6 +24,7 @@ import { createDocumentMover, startMoveRecovery } from './documents/mover.ts';
 import { startUploadSweeper } from './documents/sweep.ts';
 import { createApp } from './http/app.ts';
 import { stopOnSignals } from './http/shutdown.ts';
+import { createMcpDoor } from './mcp/endpoint.ts';
 import { createStorageRegistry } from './storage/registry.ts';
 
 export type { Context } from './core/context.ts';
@@ -65,7 +66,8 @@ const isUnowned = (await hasOwner(db)) === false;
 const secrets = createSecretBox(authSecret());
 const storage = createStorageRegistry({ db, secrets });
 const mover = createDocumentMover({ db, storage });
-const app = createApp({ db, auth, limiter: createRateLimiter(), storage, mover, secrets, staticDir });
+const mcp = createMcpDoor();
+const app = createApp({ db, auth, limiter: createRateLimiter(), storage, mover, secrets, staticDir, mcp });
 
 const server = app.listen(PORT, LISTEN_HOST, () => {
   // APP_URL, not localhost: on a NAS the banner is the only place the operator
@@ -91,5 +93,9 @@ stopOnSignals(server, {
     recovery.stop();
     return mover.stop();
   },
-  after: closeDatabase,
+  after: async () => {
+    // In-flight MCP exchanges end before the database their tools use closes.
+    await mcp.close();
+    await closeDatabase();
+  },
 });
