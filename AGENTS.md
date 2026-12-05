@@ -51,7 +51,7 @@ As Engrafo, minus OCR, pgvector and the embedding model.
 | Auth | better-auth (magic link, api-key plugin), `@better-auth/sso` with `@cubicecho/better-auth-oidc-pairing` (OIDC providers paired from a setup URL) |
 | Shared server code | `@cubicecho/server-kit` (sign-in and setup, static files, database boot, id columns, schema checks) |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage` |
-| MCP | `@modelcontextprotocol/sdk`, stateless Streamable HTTP, hand-written tools |
+| MCP | `@cubicecho/mcp-host` (SDK v2), stateless Streamable HTTP on both protocol eras, hand-written tools |
 | Testing | Vitest (node on PGlite, dom), Storybook + Playwright |
 | Tooling | Biome, Node 26 ESM with no server build, semantic-release, Docker (`node:26-slim`) |
 
@@ -553,8 +553,13 @@ nothing twice. One scan adds at most `SCAN_DEFAULTS.maxImports`, then says
 document.
 
 **MCP is one endpoint per bucket, `/mcp/b/:slug`** (`mcp/`), stateless
-Streamable HTTP with a server per request, as Engrafo's `/mcp`. Rules that are
-easy to break:
+Streamable HTTP with a server per request, on one `@cubicecho/mcp-host` door
+(`createMcpDoor`) that serves 2026-07-28 clients and 2025-era ones on the same
+URL. index.ts builds the door and closes it on shutdown, before the database.
+The route checks the key and the bucket, then hands them to the door through a
+`WeakMap` keyed on the request; the door keeps one `createMcpServer` factory
+per set of instructions. Every MCP test runs on both eras (`BOTH_ERAS`). Rules
+that are easy to break:
 
 - **The key first, then the bucket.** `endpoint.ts` reads an `s3a_` key from
   `x-api-key` or `Authorization: Bearer` and nothing else: not a cookie, not a

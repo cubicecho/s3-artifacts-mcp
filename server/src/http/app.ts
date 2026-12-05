@@ -1,3 +1,4 @@
+import type { McpHostHandler } from '@cubicecho/mcp-host';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { createStaticHandler } from '@cubicecho/server-kit/http';
 import express, { type Express } from 'express';
@@ -8,7 +9,7 @@ import type { SecretBox } from '../core/secrets.ts';
 import { HttpStatus } from '../core/wire.ts';
 import type { DocumentMover } from '../documents/mover.ts';
 import { createGraphQLHandler } from '../graphql/handler.ts';
-import { mountMcp } from '../mcp/endpoint.ts';
+import { createMcpDoor, mountMcp } from '../mcp/endpoint.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import { mountContent } from './content.ts';
 import { checkHealth } from './health.ts';
@@ -33,16 +34,18 @@ export interface AppDeps {
   fetch?: typeof fetch;
   /** The built web client. Left out, the app serves the API alone. */
   staticDir?: string;
+  /** The MCP door, built in index.ts so shutdown can close it. Left out, the app builds its own (tests). */
+  mcp?: McpHostHandler;
 }
 
 /**
  * Builds the Express app without starting it.
  *
  * @param deps - The database, the auth instance, the sign-in limiter, the storage registry, the secret box, the
- *   outbound fetch and where the client is.
+ *   outbound fetch, where the client is and the MCP door.
  * @returns The app, which the caller listens on. Nothing is opened or scheduled here.
  */
-export function createApp({ staticDir, fetch: fetchUrl = fetch, ...deps }: AppDeps): Express {
+export function createApp({ staticDir, fetch: fetchUrl = fetch, mcp = createMcpDoor(), ...deps }: AppDeps): Express {
   const app = express();
   // Which proxy hops may set X-Forwarded-For. `req.ip` feeds the sign-in throttle.
   app.set('trust proxy', trustProxy());
@@ -62,7 +65,7 @@ export function createApp({ staticDir, fetch: fetchUrl = fetch, ...deps }: AppDe
   // A document's bytes, in and out, and a JSON 404 for the rest of /api.
   mountContent(app, deps);
   // Each bucket's MCP endpoint, before the static handler as well.
-  mountMcp(app, { ...deps, fetch: fetchUrl });
+  mountMcp(app, { ...deps, fetch: fetchUrl }, mcp);
   if (staticDir !== undefined) {
     app.use(createStaticHandler(staticDir));
   }

@@ -76,7 +76,7 @@ embedding model:
 | Database | Drizzle 1.0.0-rc.5 + PostgreSQL 18 (`postgres-js`); PGlite in tests |
 | Auth | better-auth (magic link, OIDC pairing, api-key plugin), `@cubicecho/graphql-better-auth` |
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/lib-storage` (streamed multipart upload), `@aws-sdk/s3-request-presigner` (share links) |
-| MCP | `@modelcontextprotocol/sdk`, stateless Streamable HTTP, hand-written tools (as Engrafo's `mcp/`) |
+| MCP | `@cubicecho/mcp-host` (SDK v2), stateless Streamable HTTP on both protocol eras, hand-written tools (as Engrafo's `mcp/`) |
 | Testing | Vitest (node on PGlite, dom), Storybook + Playwright |
 | Tooling | Biome, Node 26 ESM with no server build, semantic-release, Docker (`node:26-slim`) |
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
+import { BOTH_ERAS, type connectLatest } from '@cubicecho/mcp-host/testing';
 import {
   apikeys,
   appSettings,
@@ -12,8 +13,6 @@ import {
   shareLinks,
   tags,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Auth } from '../../auth/better-auth.ts';
@@ -39,8 +38,11 @@ import {
 } from '../helpers.ts';
 import type { MemoryStorage } from '../memory-storage.ts';
 
-// The real app over a real socket, and the SDK's own client: what an agent actually does. The buckets live in the
-// in-memory backend, whose fetch answers presigned GETs and PUTs as S3 would.
+// The real app over a real socket, and the SDK's own client on each protocol era: what an agent actually does. The
+// buckets live in the in-memory backend, whose fetch answers presigned GETs and PUTs as S3 would.
+
+/** A connected SDK client. */
+type Client = Awaited<ReturnType<typeof connectLatest>>;
 
 /** What a tool answered, read the way an agent reads it. */
 interface ToolCall {
@@ -61,10 +63,13 @@ interface ShareLinkResult {
   label: string | null;
 }
 
+/** JSON-RPC's code for invalid params, which SDK 2 answers a call to a tool the server doesn't offer with. */
+const INVALID_PARAMS = -32_602;
+
 /** Slugs of the buckets each test uses. */
 const SLUG = { writable: 'artifacts', readOnly: 'notes', off: 'archive', theirs: 'theirs' } as const;
 
-describe('/mcp/b/:slug', () => {
+describe.each(BOTH_ERAS)('/mcp/b/:slug, %s era', (_era, connectOn) => {
   let db: TestDb;
   let auth: Auth;
   let deps: TestStorageDeps;
@@ -122,12 +127,24 @@ describe('/mcp/b/:slug', () => {
    * @returns The client.
    */
   async function connect(slug: string, headers: Record<string, string> = { 'x-api-key': ownerKey }): Promise<Client> {
-    const client = new Client({ name: 'test', version: '0.0.0' });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(mcpPath(slug), origin), { requestInit: { headers } }),
-    );
+    const url = new URL(mcpPath(slug), origin);
+    const client = await connectOn({ fetch: (request) => fetch(request) }, { url: url.href, headers });
     clients.push(client);
     return client;
+  }
+
+  /**
+   * Connects to a bucket's endpoint and lists its tools: what a request that gets through the key and the bucket
+   * answers.
+   *
+   * @param slug - The bucket.
+   * @param headers - What every request carries.
+   * @returns The tools' names, sorted.
+   */
+  async function toolNames(slug: string, headers: Record<string, string>): Promise<string[]> {
+    const client = await connect(slug, headers);
+    const { tools } = await client.listTools();
+    return tools.map((tool) => tool.name).sort();
   }
 
   /**
@@ -163,7 +180,8 @@ describe('/mcp/b/:slug', () => {
   }
 
   /**
-   * Sends one raw JSON-RPC request, as a client that is not the SDK's might.
+   * Sends one raw JSON-RPC request, as a client that is not the SDK's might. Only for what the route refuses before
+   * the door: a request that gets through is checked with a real client.
    *
    * @param slug - The bucket.
    * @param headers - The request's headers.
@@ -268,7 +286,7 @@ describe('/mcp/b/:slug', () => {
 
     it('a key once it is revoked', async () => {
       const made = await auth.api.createApiKey({ body: { userId: owner, name: 'gone', rateLimitEnabled: false } });
-      expect((await post(SLUG.writable, { 'x-api-key': made.key })).status).toBe(HttpStatus.Ok);
+      expect(await toolNames(SLUG.writable, { 'x-api-key': made.key })).toContain('list_documents');
       // What revokeApiKey does: the row is the key.
       await db.delete(apikeys).where(eq(apikeys.id, made.id));
       expect((await post(SLUG.writable, { 'x-api-key': made.key })).status).toBe(HttpStatus.Unauthorized);
@@ -284,7 +302,7 @@ describe('/mcp/b/:slug', () => {
       expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404]);
       expect(new Set(answers.map((answer) => JSON.stringify(answer.body))).size).toBe(1);
       // The same bucket answers its own owner's key.
-      expect((await post(SLUG.theirs, { 'x-api-key': otherKey })).status).toBe(HttpStatus.Ok);
+      expect(await toolNames(SLUG.theirs, { 'x-api-key': otherKey })).toContain('list_documents');
     });
 
     it('a bucket outside the key’s limit, with the 404 an unknown slug gets', async () => {
@@ -292,7 +310,7 @@ describe('/mcp/b/:slug', () => {
         body: { userId: owner, name: 'limited', rateLimitEnabled: false, permissions: { bucket: [readOnlyId] } },
       });
       const headers = { 'x-api-key': key };
-      expect((await post(SLUG.readOnly, headers)).status).toBe(HttpStatus.Ok);
+      expect(await toolNames(SLUG.readOnly, headers)).toContain('list_documents');
       const outside = await post(SLUG.writable, headers);
       const unknown = await post('no-such-bucket', headers);
       expect(outside.status).toBe(HttpStatus.NotFound);
@@ -479,8 +497,15 @@ describe('/mcp/b/:slug', () => {
       const client = await connect(SLUG.readOnly);
       const before = await db.select().from(documents).where(eq(documents.bucketId, readOnlyId));
       for (const name of ['upload_document', 'create_upload', 'complete_upload', 'create_share_link', 'tag_document']) {
-        const result = await call(client, name, { filename: 'x.md', contentType: 'text/markdown', text: 'x' });
-        expect(result).toMatchObject({ isError: true, text: expect.stringContaining('not found') });
+        // A tool the server doesn't offer is a protocol error in SDK 2, not a failed result.
+        const answer = client.callTool({
+          name,
+          arguments: { filename: 'x.md', contentType: 'text/markdown', text: 'x' },
+        });
+        await expect(answer).rejects.toMatchObject({
+          code: INVALID_PARAMS,
+          message: expect.stringContaining('not found'),
+        });
       }
       expect(await db.select().from(documents).where(eq(documents.bucketId, readOnlyId))).toEqual(before);
     });
@@ -489,12 +514,11 @@ describe('/mcp/b/:slug', () => {
       const client = await connect(SLUG.writable);
       await db.update(buckets).set({ mcpWritable: false }).where(eq(buckets.id, writableId));
       try {
-        const result = await call(client, 'upload_document', {
-          filename: 'x.md',
-          contentType: 'text/markdown',
-          text: 'x',
+        const answer = client.callTool({
+          name: 'upload_document',
+          arguments: { filename: 'x.md', contentType: 'text/markdown', text: 'x' },
         });
-        expect(result.isError).toBe(true);
+        await expect(answer).rejects.toMatchObject({ code: INVALID_PARAMS });
       } finally {
         await db.update(buckets).set({ mcpWritable: true }).where(eq(buckets.id, writableId));
       }
