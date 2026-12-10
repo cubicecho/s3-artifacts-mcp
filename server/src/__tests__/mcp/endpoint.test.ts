@@ -627,11 +627,11 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       const [pendingRow] = await db
         .select()
         .from(documents)
-        .where(eq(documents.id, String(started.documentId)));
+        .where(eq(documents.id, String(started.id)));
       expect(pendingRow.status).toBe(DocumentStatus.PendingUpload);
 
       // Not before the file is there.
-      const early = await call(client, 'complete_upload', { documentId: started.documentId });
+      const early = await call(client, 'complete_upload', { id: started.id });
       expect(early).toMatchObject({ isError: true, text: expect.stringContaining('Nothing has arrived') });
 
       // A PUT that does not send what was signed is refused by the bucket.
@@ -649,11 +649,11 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       expect(put.status).toBe(HttpStatus.Ok);
 
       const done = await ok(client, 'complete_upload', {
-        documentId: started.documentId,
+        id: started.id,
         share: { permission: 'download' },
       });
       expect(done.document).toMatchObject({
-        id: started.documentId,
+        id: started.id,
         size: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'),
       });
@@ -663,7 +663,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       expect(opened.headers.get('content-disposition')).toMatch(/^attachment; filename="chart.png"/);
 
       // Again: the same document, nothing changed.
-      const again = await ok(client, 'complete_upload', { documentId: started.documentId });
+      const again = await ok(client, 'complete_upload', { id: started.id });
       expect(again.document).toEqual(done.document);
       expect(again.shareLink).toBeUndefined();
     });
@@ -678,10 +678,10 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       const [row] = await db
         .select()
         .from(documents)
-        .where(eq(documents.id, String(started.documentId)));
+        .where(eq(documents.id, String(started.id)));
       // As a service that does not check the signed length would store it.
       artifacts.objects.set(row.objectKey, { body: Buffer.from('eleven byte'), contentType: row.contentType });
-      const result = await call(client, 'complete_upload', { documentId: started.documentId });
+      const result = await call(client, 'complete_upload', { id: started.id });
       expect(result).toMatchObject({ isError: true, text: expect.stringContaining('holds 11 bytes') });
       expect(artifacts.objects.has(row.objectKey)).toBe(false);
       expect(await db.select().from(documents).where(eq(documents.id, row.id))).toEqual([]);
@@ -724,12 +724,12 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       const [row] = await db
         .select()
         .from(documents)
-        .where(eq(documents.id, String(started.documentId)));
+        .where(eq(documents.id, String(started.id)));
       const later = new Date(Date.now() + (UPLOAD_DEFAULTS.pendingTtlMinutes + 1) * SECONDS_PER_MINUTE * MS_PER_SECOND);
       expect(await sweepPendingUploads({ db, storage: deps.storage }, {}, later)).toBeGreaterThanOrEqual(1);
       expect(await db.select().from(documents).where(eq(documents.id, row.id))).toEqual([]);
       expect(artifacts.objects.has(row.objectKey)).toBe(false);
-      const result = await call(client, 'complete_upload', { documentId: row.id });
+      const result = await call(client, 'complete_upload', { id: row.id });
       expect(result).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
     });
 
@@ -744,7 +744,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
         isError: true,
         text: NO_SUCH_DOCUMENT,
       });
-      expect(await call(client, 'complete_upload', { documentId: notes.id })).toMatchObject({
+      expect(await call(client, 'complete_upload', { id: notes.id })).toMatchObject({
         isError: true,
         text: NO_SUCH_DOCUMENT,
       });
@@ -823,7 +823,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
         body,
       });
       expect(put.status).toBe(HttpStatus.Ok);
-      const done = await ok(client, 'complete_upload', { documentId: started.documentId });
+      const done = await ok(client, 'complete_upload', { id: started.id });
       expect((done.document as { tags: string[] }).tags).toEqual(['Scans']);
     });
 

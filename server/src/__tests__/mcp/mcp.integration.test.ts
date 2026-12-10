@@ -173,7 +173,7 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
           contentType: 'image/png',
           size: bytes.length,
         });
-        documentId = started.documentId;
+        documentId = started.id;
         await rememberKeys();
         const signed = new URL(started.uploadUrl).searchParams.get('X-Amz-SignedHeaders') ?? '';
         expect(signed.split(';')).toEqual(expect.arrayContaining(['content-length', 'content-type', 'host']));
@@ -193,7 +193,7 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
         });
         expect(put.status).toBe(HttpStatus.Ok);
 
-        const done = await ok('complete_upload', { documentId, share: { permission: 'view', expiresInHours: 1 } });
+        const done = await ok('complete_upload', { id: documentId, share: { permission: 'view', expiresInHours: 1 } });
         expect(done.document.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
         link = done.shareLink;
         const opened = await fetch(link.url);
