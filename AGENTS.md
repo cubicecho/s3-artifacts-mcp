@@ -268,7 +268,7 @@ plugin's `pinned` option is not passed, so the plugin leaves an `env` row alone,
 one written by another build is listed as `ENV` and cannot be unpaired here). A setup URL
 (`<issuer>#setup=<token>&name=<name>`) is pasted on the setup page with the
 setup code, or in Settings → Auth by the owner at any time. The work is
-`@cubicecho/better-auth-oidc-pairing`'s (1.1), on top of `@better-auth/sso`
+`@cubicecho/better-auth-oidc-pairing`'s (1.2), on top of `@better-auth/sso`
 (server-kit's `signInPlugins` in `auth/better-auth.ts`): it registers the app by Dynamic
 Client Registration (RFC 7591), keeps the provider as an `sso_providers` row,
 deletes the client at the provider on unpair (RFC 7592) and forgets the row
@@ -725,8 +725,7 @@ match that name; it needs a real bucket to have run, never an in-memory one.
 and drizzle-orm name vitest, drizzle-kit, PGlite and React as optional peers,
 which npm marks `devOptional` and keeps unless both kinds are omitted: about
 200 MB of build tools. The only optional-only packages in the lockfile are
-esbuild's, rolldown's and lightningcss's platform binaries, `@escape.tech/graphql-armor-types`, which only the kit's `/graphql` could reach, and
-nodemailer, which the Dockerfile copies in. A runtime
+esbuild's, rolldown's and lightningcss's platform binaries, and nodemailer, which the Dockerfile copies in. A runtime
 dependency that needs an optional package would lose it here: check the
 lockfile before adding one, and `docker run --rm --entrypoint ls <image>
 node_modules` after.

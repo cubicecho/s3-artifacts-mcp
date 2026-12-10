@@ -124,7 +124,7 @@ describe('createApp', () => {
       const refused = await fetch(`${origin}/${LOCKED_FILE}`);
 
       expect(refused.status).toBe(HttpStatus.InternalServerError);
-      expect(logged).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ code: 'EACCES' }));
+      expect(logged).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('EACCES'));
       const next = await fetch(`${origin}/`);
       expect(await next.text()).toBe(INDEX_HTML);
     } finally {
