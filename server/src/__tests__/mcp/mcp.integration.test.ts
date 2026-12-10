@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
-import { BOTH_ERAS, type connectLatest } from '@cubicecho/mcp-host/testing';
 import { documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
+import { bothEras, type Client } from '@cubicecho/server-kit/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { SecretPurpose } from '../../core/secrets.ts';
 import { HttpStatus } from '../../core/wire.ts';
 import { createDocumentMover } from '../../documents/mover.ts';
@@ -44,10 +44,7 @@ interface ShareLinkResult {
   expiresAt: string;
 }
 
-/** A connected SDK client. */
-type Client = Awaited<ReturnType<typeof connectLatest>>;
-
-describe.skipIf(isConfigured === false).each(BOTH_ERAS)(
+describe.skipIf(isConfigured === false).each(await bothEras())(
   'an agent shares an artifact over MCP, %s era',
   { timeout: TIMEOUT_MS },
   (_era, connectOn) => {
@@ -128,7 +125,7 @@ describe.skipIf(isConfigured === false).each(BOTH_ERAS)(
       const url = new URL(mcpPath(slug), `http://127.0.0.1:${address.port}`);
       client = await connectOn(
         { fetch: (request) => fetch(request) },
-        { url: url.href, headers: { 'x-api-key': key } },
+        { url: url.href, headers: { authorization: `Bearer ${key}` } },
       );
     }, TIMEOUT_MS);
 

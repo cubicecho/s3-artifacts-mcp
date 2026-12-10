@@ -5,10 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { closeDatabase, db } from '@cubicecho/s3-artifacts-mcp-db';
 import { createSetupGate, sendsMagicLinks, setupNotice } from '@cubicecho/server-kit/auth';
 import { DatabaseBootError, prepareDatabase } from '@cubicecho/server-kit/db';
+import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createAuth } from './auth/better-auth.ts';
 import { hasOwner } from './auth/owner.ts';
-import { createRateLimiter } from './auth/rate-limit.ts';
 import {
   appUrl,
   authSecret,
@@ -19,6 +19,7 @@ import {
   port,
   setupCode,
 } from './core/config.ts';
+import { RATE_LIMIT_DEFAULTS } from './core/defaults.ts';
 import { createSecretBox } from './core/secrets.ts';
 import { createDocumentMover, startMoveRecovery } from './documents/mover.ts';
 import { startUploadSweeper } from './documents/sweep.ts';
@@ -67,7 +68,16 @@ const secrets = createSecretBox(authSecret());
 const storage = createStorageRegistry({ db, secrets });
 const mover = createDocumentMover({ db, storage });
 const mcp = createMcpDoor();
-const app = createApp({ db, auth, limiter: createRateLimiter(), storage, mover, secrets, staticDir, mcp });
+const app = createApp({
+  db,
+  auth,
+  limiter: createRateLimiter(RATE_LIMIT_DEFAULTS),
+  storage,
+  mover,
+  secrets,
+  staticDir,
+  mcp,
+});
 
 const server = app.listen(PORT, LISTEN_HOST, () => {
   // APP_URL, not localhost: on a NAS the banner is the only place the operator

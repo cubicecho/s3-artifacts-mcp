@@ -120,7 +120,7 @@ where Claude Code runs:
 
 ```bash
 claude mcp add --transport http artifacts http://nas.local:3005/mcp/b/artifacts \
-  --header "x-api-key: s3a_…"
+  --header "Authorization: Bearer s3a_…"
 ```
 
 The endpoint shown is built from the address your browser has open, so open the
@@ -203,8 +203,8 @@ together. Before you give the instance a domain, read
 ## Connecting other MCP clients
 
 Any MCP client that speaks Streamable HTTP works the same way as Claude Code:
-the endpoint, `http://<host>:3005/mcp/b/<slug>`, and an API key as `x-api-key`
-or `Authorization: Bearer`. A session cookie is never accepted there. Without a
+the endpoint, `http://<host>:3005/mcp/b/<slug>`, and an API key as
+`Authorization: Bearer`. A session cookie is never accepted there. Without a
 valid key every request answers 401; with one, an unknown slug and a bucket
 with MCP off answer the same 404.
 

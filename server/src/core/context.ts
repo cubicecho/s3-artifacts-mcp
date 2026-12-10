@@ -1,6 +1,6 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
+import type { RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import type { Auth } from '../auth/better-auth.ts';
-import type { RateLimiter } from '../auth/rate-limit.ts';
 import type { DocumentMover } from '../documents/mover.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import type { SecretBox } from './secrets.ts';

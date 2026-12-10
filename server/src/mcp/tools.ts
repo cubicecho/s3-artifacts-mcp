@@ -1,11 +1,11 @@
 import { buffer } from 'node:stream/consumers';
-import type { CallToolResult, McpServer } from '@cubicecho/mcp-host';
 import {
   type Bucket,
   type Document,
   ShareLinkCreator,
   ShareLinkPermission,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import type { CallToolResult, McpServer } from '@cubicecho/server-kit/mcp';
 import { z } from 'zod';
 import { describeBytes } from '../app-settings/app-settings.ts';
 import type { Context } from '../core/context.ts';

@@ -89,7 +89,7 @@ s3-artifacts-mcp/
 │       ├── core/            # config, defaults, wire, errors, postgres-errors, validation, context, preflight, limiter, preload-env, secrets
 │       ├── http/            # app (createApp), health, shutdown, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
 │       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
-│       ├── auth/            # better-auth (with the owner gate), owner, email, recovery, throttle, rate-limit, admin, resolvers
+│       ├── auth/            # better-auth (with the owner gate), owner, email, recovery, throttle, admin, resolvers
 │       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin)
 │       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys; bucket-limit (which buckets a key reaches)
 │       ├── buckets/         # presets, input (validation, slugs), test (the connection probe), sdl, resolvers
@@ -553,20 +553,25 @@ nothing twice. One scan adds at most `SCAN_DEFAULTS.maxImports`, then says
 document.
 
 **MCP is one endpoint per bucket, `/mcp/b/:slug`** (`mcp/`), stateless
-Streamable HTTP with a server per request, on one `@cubicecho/mcp-host` door
-(`createMcpDoor`) that serves 2026-07-28 clients and 2025-era ones on the same
-URL. index.ts builds the door and closes it on shutdown, before the database.
-The route checks the key and the bucket, then hands them to the door through a
-`WeakMap` keyed on the request; the door keeps one `createMcpServer` factory
-per set of instructions. Every MCP test runs on both eras (`BOTH_ERAS`). Rules
-that are easy to break:
+Streamable HTTP with a server per request, on one door (`createMcpDoor`, built
+from the kit's `/mcp`, which re-exports mcp-host — installed as the kit's peer,
+never imported directly) that serves 2026-07-28 clients and 2025-era ones on the
+same URL. index.ts builds the door and closes it on shutdown, before the
+database. The kit's gate (`createMcpGate`) checks the key, then the route checks
+the bucket, and hands both to the door through a `WeakMap` keyed on the request;
+the door keeps one `createMcpServer` factory per set of instructions. Every MCP
+test runs on both eras (the kit's `/testing` `bothEras()`). Rules that are easy
+to break:
 
-- **The key first, then the bucket.** `endpoint.ts` reads an `s3a_` key from
-  `x-api-key` or `Authorization: Bearer` and nothing else: not a cookie, not a
-  session token, and nothing waives it. Without a valid key
-  every request is 401, so a stranger learns nothing about slugs. With one, an
-  unknown slug, another owner's bucket, a bucket with `mcp_enabled` off and one
-  outside the key's limit all answer the same 404.
+- **The key first, then the bucket.** The kit's gate (`createMcpGate`, secure
+  mode, no announcing) resolves the caller from an `s3a_` key in
+  `Authorization: Bearer` (the kit's `bearerApiKey`) and nothing else: not a
+  cookie, not a session token, and nothing waives it. The key it resolved to
+  rides on the request (`mcpCaller`), so the route reads it instead of checking
+  it twice. Without a valid key every request is 401, so a stranger learns
+  nothing about slugs. With one, an unknown slug, another owner's bucket, a
+  bucket with `mcp_enabled` off and one outside the key's limit all answer the
+  same 404.
 - **One scope rule.** Every document an MCP tool reads goes through
   `inBucket` in `mcp/access.ts` (the key owner's rows in the endpoint's
   bucket). A document elsewhere answers the same `NO_SUCH_DOCUMENT` as a missing
@@ -614,9 +619,9 @@ that are easy to break:
   `integration` job runs it (see "CI proves the real bucket" below).
 - Settings → MCP (`mcp-settings`) shows each bucket's switches, its endpoint
   from the browser's origin (`lib/mcp.ts`, kept in step with `MCP_ROUTE` by
-  hand) and a `claude mcp add --transport http <slug> <url> --header "x-api-key:
-  …"` command. `--header` is variadic, so it stays after the name and URL. Vite
-  proxies `/mcp` in dev.
+  hand) and a `claude mcp add --transport http <slug> <url> --header
+  "Authorization: Bearer …"` command. `--header` is variadic, so it stays after
+  the name and URL. Vite proxies `/mcp` in dev.
 
 **Tags are the owner's (D8), kept in Postgres, never as S3 object tags (D11).**
 `tags` holds the name and a `#rrggbb` colour; `document_tags` links a tag to a
@@ -691,10 +696,14 @@ published, so `shadcn add` can update it. `biome.json` turns lint and format off
 there. The cubeui shells one level up are the same.
 
 **From `@cubicecho/server-kit` come** `/auth`'s sign-in plugins, setup gate and
-sign-in links, `/http`'s `createStaticHandler` (404 for a
-hashed file that is gone, never `index.html`, which a cache would keep for a year;
-500 for a file it cannot read), `/db`'s `prepareDatabase`, `/columns`' `id()` and
-`/testing`'s two schema checks. The rest is still this repo's own.
+sign-in links, `/auth-mode`'s `AuthMode`, `/http`'s `createStaticHandler` (404 for
+a hashed file that is gone, never `index.html`, which a cache would keep for a
+year; 500 for a file it cannot read), `/db`'s `prepareDatabase`, `/rate-limit`'s
+sliding-window limiter, `/columns`' `id()`, `/mcp`'s door and key gate
+(`createMcpServer`, `createMcpHttpHandler`, `createMcpGate`, `mcpCaller`,
+`refuseJsonRpc`) with the re-exported mcp-host types, and `/testing`'s schema
+checks and MCP era helpers (`bothEras`, `connectModern`). The rest is still this
+repo's own.
 
 **Postgres 18 or later**, for the `uuidv7()` every id defaults to. The compose
 files, CI and PGlite (0.5 is Postgres 18) move together, and
