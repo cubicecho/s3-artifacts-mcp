@@ -1,3 +1,16 @@
+# [5.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v4.1.0...v5.0.0) (2026-12-10)
+
+### Documentation
+
+* **readme:** note the MCP parameter rename in the upgrade guide ([fa93836](https://github.com/cubicecho/s3-artifacts-mcp/commit/fa93836ae0ff21da39d7f1360c3bfc3d88fe637e))
+
+### BREAKING CHANGES
+
+* **readme:** complete_upload takes id (was documentId), and
+  create_upload answers id (was documentId). Agents that call
+  complete_upload with documentId must send id instead; the schema error
+  names it, and clients re-list tools on every connect.
+
 # [4.1.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v4.0.0...v4.1.0) (2026-12-05)
 
 ### Bug Fixes
