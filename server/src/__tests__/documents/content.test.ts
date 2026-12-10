@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { request as httpRequest, type Server } from 'node:http';
 import { appSettings, type Document, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Auth } from '../../auth/better-auth.ts';
-import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { CONTENT_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus, MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';

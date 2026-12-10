@@ -8,11 +8,11 @@ import {
 } from '@cubicecho/mcp-host';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import type { Bucket } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import type { RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import express, { type Express, type Request, type Response } from 'express';
 import { bucketLimitOf, reachesBucket } from '../api-keys/bucket-limit.ts';
 import type { Auth } from '../auth/better-auth.ts';
 import { API_KEY_PREFIX } from '../auth/better-auth.ts';
-import type { RateLimiter } from '../auth/rate-limit.ts';
 import { version } from '../core/config.ts';
 import { type Context, UNKNOWN_IP } from '../core/context.ts';
 import { HTTP_DEFAULTS, MCP_DEFAULTS } from '../core/defaults.ts';

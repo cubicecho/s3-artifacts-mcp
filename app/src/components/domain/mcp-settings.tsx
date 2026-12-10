@@ -106,7 +106,7 @@ function BucketMcpSection({ bucket, origin, saving, onChange }: BucketMcpSection
                     label="Endpoint"
                     value={endpoint}
                     code
-                    hint="Streamable HTTP. Send an API key as x-api-key or Authorization: Bearer."
+                    hint="Streamable HTTP. Send an API key as Authorization: Bearer."
                     copyValue={endpoint}
                     copyLabel={`Copy the endpoint of ${bucket.name}`}
                   />

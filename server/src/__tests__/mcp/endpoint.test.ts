@@ -13,10 +13,10 @@ import {
   shareLinks,
   tags,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Auth } from '../../auth/better-auth.ts';
-import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { HTTP_DEFAULTS, MCP_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { HttpStatus, MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';
 import { objectKeyFor } from '../../documents/keys.ts';

@@ -1,9 +1,9 @@
 import type { McpHostHandler } from '@cubicecho/mcp-host';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { createStaticHandler } from '@cubicecho/server-kit/http';
+import type { RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth/better-auth.ts';
-import type { RateLimiter } from '../auth/rate-limit.ts';
 import { trustProxy } from '../core/config.ts';
 import type { SecretBox } from '../core/secrets.ts';
 import { HttpStatus } from '../core/wire.ts';

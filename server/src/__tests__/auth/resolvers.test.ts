@@ -1,9 +1,9 @@
 import * as dbSchema from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createSetupGate, type SetupGate, SetupRefusal } from '@cubicecho/server-kit/auth';
+import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { requestMagicLink } from '../../auth/better-auth.ts';
 import { OWNER_EXISTS_MESSAGE } from '../../auth/owner.ts';
-import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { recoveryLink } from '../../auth/recovery.ts';
 import { appUrl } from '../../core/config.ts';
 import { ErrorCode } from '../../core/errors.ts';

@@ -2,6 +2,7 @@ import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { relations } from '@cubicecho/s3-artifacts-mcp-db/relations';
 import * as dbSchema from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createSetupGate, type MagicLink, type SetupGate } from '@cubicecho/server-kit/auth';
+import { createRateLimiter, type RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { PGlite } from '@electric-sql/pglite';
 import { pushSchema } from 'drizzle-kit/api-postgres';
 import { getTableName, is, sql, Table } from 'drizzle-orm';
@@ -9,9 +10,9 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { type ExecutionResult, graphql } from 'graphql';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
 import { type Auth, createAuth } from '../auth/better-auth.ts';
-import { createRateLimiter, type RateLimiter } from '../auth/rate-limit.ts';
 import { appUrl } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
+import { RATE_LIMIT_DEFAULTS } from '../core/defaults.ts';
 import { createSecretBox, type SecretBox, SecretPurpose } from '../core/secrets.ts';
 import { createDocumentMover, type DocumentMover } from '../documents/mover.ts';
 import { createSchema } from '../graphql/build-schema.ts';
@@ -191,7 +192,7 @@ export interface TestClient {
 export interface ClientOptions {
   /** Pass one to share sessions and captured magic links across clients. Defaults to a fresh `createTestAuth(db).auth`. */
   auth?: Auth;
-  /** Pass a small one to reach the budget. Defaults to `createRateLimiter()`. */
+  /** Pass a small one to reach the budget. Defaults to the app's `RATE_LIMIT_DEFAULTS`. */
   limiter?: RateLimiter;
   /** Client address the limiter keys on. Defaults to `TEST_IP`. */
   ip?: string;
@@ -250,7 +251,7 @@ export function createTestStorageDeps(db: TestDb): TestStorageDeps {
 
 export function createClient(db: TestDb, userId: string | null, options: ClientOptions = {}): TestClient {
   const { schema } = createSchema(db);
-  const { limiter = createRateLimiter(), ip = TEST_IP, token } = options;
+  const { limiter = createRateLimiter(RATE_LIMIT_DEFAULTS), ip = TEST_IP, token } = options;
   const auth = options.auth ?? createTestAuth(db).auth;
   const backend = options.backend ?? createMemoryBackend();
   const secrets = options.secrets ?? createTestSecrets();

@@ -81,7 +81,9 @@ export const Reachable: Story = {
 
     const reports = await sectionOf(canvas, 'Reports');
     await expect(switchesOf(reports).writable).toBeChecked();
-    await expect(reports.getByText(/--transport http reports .*\/mcp\/b\/reports --header "x-api-key: /)).toBeVisible();
+    await expect(
+      reports.getByText(/--transport http reports .*\/mcp\/b\/reports --header "Authorization: Bearer /),
+    ).toBeVisible();
   },
 };
 

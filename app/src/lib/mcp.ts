@@ -29,5 +29,5 @@ export function mcpEndpoint(origin: string, slug: string): string {
  * `--header` takes several values, so it comes after the name and the URL, where it cannot swallow them.
  */
 export function claudeMcpAddCommand(slug: string, endpoint: string): string {
-  return `claude mcp add --transport http ${slug} ${endpoint} --header "x-api-key: ${API_KEY_PLACEHOLDER}"`;
+  return `claude mcp add --transport http ${slug} ${endpoint} --header "Authorization: Bearer ${API_KEY_PLACEHOLDER}"`;
 }

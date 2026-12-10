@@ -299,7 +299,7 @@ Better-auth's tables (users, sessions, verification, apikeys) as Engrafo.
 - **Endpoint:** `/mcp/b/:slug`, stateless Streamable HTTP like Engrafo's `/mcp`, mounted before the static handler.
   - An unknown slug or a bucket with `mcp_enabled` off answers the same 404.
   - Every tool re-reads the bucket row per call, so switching it off takes effect on the next call (Engrafo's `loadMcpAccess` rule).
-- **Auth:** an API key in `Authorization: Bearer` or `x-api-key`, never a session, and nothing waives it. A key may be limited to chosen buckets when it is made; any other bucket is the same 404.
+- **Auth:** an API key in `Authorization: Bearer`, never a session, and nothing waives it. A key may be limited to chosen buckets when it is made; any other bucket is the same 404.
   - Keys are better-auth's api-key plugin with prefix `s3a_` and the plugin's rate limit off.
   - Only a session can create or revoke keys.
 - **Read tools** (always on):
@@ -338,7 +338,7 @@ Better-auth's tables (users, sessions, verification, apikeys) as Engrafo.
   - Every write tool's description tells the agent to give the user `shareLink.url` and its expiry. That text is how the agent learns what to do with the result.
 - **Scope:** every tool is limited to documents with `bucket_id` equal to the endpoint's bucket. That is the one rule in `mcp/access.ts`, and tests cover a document in another bucket.
 - **Settings → MCP:**
-  - per bucket: the enabled and writable switches, a copyable endpoint URL, and a `claude mcp add --transport http <slug> <url> --header "x-api-key: …"` snippet (`--header` is variadic, so it goes last)
+  - per bucket: the enabled and writable switches, a copyable endpoint URL, and a `claude mcp add --transport http <slug> <url> --header "Authorization: Bearer …"` snippet (`--header` is variadic, so it goes last)
   - the API keys stay on their own tab, which this one links to (decided in step 5)
 - **Decided in step 5:**
   - The key is checked before the slug: no key, a bad key or a session is 401 on any slug, so a stranger cannot probe which slugs exist. With a key, an unknown slug, another owner's bucket and a disabled bucket are the same 404.

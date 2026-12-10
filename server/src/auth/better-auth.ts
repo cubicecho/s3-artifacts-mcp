@@ -2,7 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { apiKey } from '@better-auth/api-key';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { accounts, apikeys, sessions, ssoProviders, users, verifications } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { createSetupGate, type MagicLink, type SetupGate, signInPlugins } from '@cubicecho/server-kit/auth';
+import {
+  apiKeyOptions,
+  createSetupGate,
+  type MagicLink,
+  type SetupGate,
+  signInPlugins,
+} from '@cubicecho/server-kit/auth';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
@@ -179,9 +185,10 @@ export function createAuth(
         },
       }),
       // Keys for MCP clients, stored in Postgres so a restart does not disconnect every agent.
-      // Minted only by settings' createApiKey, from a session.
+      // Minted only by settings' createApiKey, from a session, and read back as `Authorization: Bearer` only,
+      // through the kit's `apiKeyOptions`: `x-api-key` is never read.
       apiKey({
-        defaultPrefix: API_KEY_PREFIX,
+        ...apiKeyOptions({ prefix: API_KEY_PREFIX }),
         startingCharactersConfig: { charactersLength: API_KEY_PREFIX.length + API_KEY_DEFAULTS.shownCharacters },
       }),
     ],

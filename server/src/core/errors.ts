@@ -69,17 +69,6 @@ export function conflict(message: string): GraphQLError {
 }
 
 /**
- * The caller is over a budget.
- *
- * @param message - What to tell them.
- * @param retryAfter - Seconds until the budget has room again.
- * @returns A TOO_MANY_REQUESTS error carrying `retryAfter`.
- */
-export function rateLimited(message: string, retryAfter: number): GraphQLError {
-  return withCode(message, ErrorCode.TooManyRequests, { retryAfter });
-}
-
-/**
  * There is no session, or it is over. The client drops its token on this code.
  *
  * @param [message] - What to tell them.

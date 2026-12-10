@@ -1,8 +1,8 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
+import type { RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import type { Request } from 'express';
 import { createYoga, type YogaServerInstance } from 'graphql-yoga';
 import type { Auth } from '../auth/better-auth.ts';
-import type { RateLimiter } from '../auth/rate-limit.ts';
 import { appUrl, isProduction } from '../core/config.ts';
 import { type Context, UNKNOWN_IP } from '../core/context.ts';
 import type { SecretBox } from '../core/secrets.ts';
