@@ -321,11 +321,11 @@ Better-auth's tables (users, sessions, verification, apikeys) as Engrafo.
     - returns the document, plus `shareLink { url, permission, expiresAt }` when `share` was given
   - **File path, step 1.** `create_upload({ filename, contentType, size, tags? })`:
     - inserts a `pending_upload` row
-    - returns `{ documentId, uploadUrl, expiresAt, headers, curl }`
+    - returns `{ id, uploadUrl, expiresAt, headers, curl }`
     - `uploadUrl` is a presigned PUT signed for `public_endpoint`, with the type and length in the signature, valid `MCP_DEFAULTS.uploadUrlTtlMinutes`
     - `curl` is the exact command: `curl -T <path> -H 'Content-Type: …' '<url>'`
     - the agent's machine has to reach the bucket at `public_endpoint`; no CORS is involved, because curl is not a browser
-  - **File path, step 2.** `complete_upload({ documentId, share? })`:
+  - **File path, step 2.** `complete_upload({ id, share? })`:
     - heads the object and refuses a size mismatch
     - reads it once to compute `sha256` and marks the document `ready`
     - idempotent, like Engrafo's `completeDocumentUpload`

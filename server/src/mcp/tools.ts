@@ -329,7 +329,7 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     'create_upload',
     {
       title: 'Start a file upload',
-      description: `Starts uploading a file from your disk (a PDF, image, archive; anything binary or large): it answers with \`uploadUrl\`, a presigned PUT straight to the bucket that works for ${uploadUrlTtlMinutes} minutes, and \`curl\`, the command that sends the file to it. Replace ${FILE_PLACEHOLDER} with the file's path and run it, then call complete_upload with \`documentId\`. The PUT must send exactly \`headers\` and \`size\` bytes. Pass \`share\` to complete_upload, then give the user \`shareLink.url\` and say when it stops working (\`shareLink.expiresAt\`). ${LINK_NATURE}`,
+      description: `Starts uploading a file from your disk (a PDF, image, archive; anything binary or large): it answers with \`uploadUrl\`, a presigned PUT straight to the bucket that works for ${uploadUrlTtlMinutes} minutes, and \`curl\`, the command that sends the file to it. Replace ${FILE_PLACEHOLDER} with the file's path and run it, then call complete_upload with \`id\`. The PUT must send exactly \`headers\` and \`size\` bytes. Pass \`share\` to complete_upload, then give the user \`shareLink.url\` and say when it stops working (\`shareLink.expiresAt\`). ${LINK_NATURE}`,
       inputSchema: z.object({
         filename: z
           .string()
@@ -348,7 +348,7 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
         await tagNew(started.document, names);
         return {
           data: {
-            documentId: started.document.id,
+            id: started.document.id,
             uploadUrl: started.uploadUrl,
             expiresAt: started.expiresAt.toISOString(),
             headers: started.headers,
@@ -364,15 +364,15 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
       title: 'Finish a file upload',
       description: `Finishes an upload once its file has been sent to the URL create_upload gave: the bucket's copy is checked against the size declared and hashed, and the document is ready. With \`share\` it also makes a share link. Calling it again on a finished upload answers the document again. ${HAND_OVER}`,
       inputSchema: z.object({
-        documentId: z.string().describe('`documentId` from create_upload'),
+        id: z.string().describe('`id` from create_upload'),
         share: shareSchema.optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ documentId, share }) =>
+    ({ id, share }) =>
       run(async () => {
         const now = await writable();
-        const document = await completeUpload(ctx, now, documentId);
+        const document = await completeUpload(ctx, now, id);
         return { data: { document: await view(now, document), ...(await shareIfAsked(document, share)) } };
       }),
   );

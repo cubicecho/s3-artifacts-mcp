@@ -235,9 +235,9 @@ emitting them as tokens. So the server hands out a presigned PUT URL, the
 agent's shell uploads the file, and a second call finishes it:
 
 ```
-create_upload({ filename, contentType, size, tags })  → { documentId, uploadUrl, expiresAt, headers, curl }
+create_upload({ filename, contentType, size, tags })  → { id, uploadUrl, expiresAt, headers, curl }
 curl --fail-with-body -T report.pdf -H 'Content-Type: application/pdf' '<uploadUrl>'
-complete_upload({ documentId, share: {} })            → { document, shareLink }
+complete_upload({ id, share: {} })                    → { document, shareLink }
 ```
 
 The upload URL carries the type and size in its signature, so the bucket
