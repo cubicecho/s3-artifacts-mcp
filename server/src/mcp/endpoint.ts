@@ -1,17 +1,22 @@
-import {
-  createMcpHttpHandler,
-  createMcpServer,
-  currentNodeRequest,
-  type McpHostHandler,
-  type McpServerFactory,
-  type NodeRequest,
-} from '@cubicecho/mcp-host';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import type { Bucket } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { bearerApiKey } from '@cubicecho/server-kit/auth';
-import { toHeaders } from '@cubicecho/server-kit/http';
+import { AuthMode } from '@cubicecho/server-kit/auth-mode';
+import type { HttpStatus as RefusalStatus } from '@cubicecho/server-kit/http';
+import {
+  createMcpGate,
+  createMcpHttpHandler,
+  createMcpServer,
+  currentNodeRequest,
+  jsonRpcIdOf,
+  type McpHostHandler,
+  type McpServerFactory,
+  mcpCaller,
+  type NodeRequest,
+  refuseJsonRpc,
+} from '@cubicecho/server-kit/mcp';
 import type { RateLimiter } from '@cubicecho/server-kit/rate-limit';
-import express, { type Express, type Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import { bucketLimitOf, reachesBucket } from '../api-keys/bucket-limit.ts';
 import type { Auth } from '../auth/better-auth.ts';
 import { API_KEY_PREFIX } from '../auth/better-auth.ts';
@@ -30,9 +35,9 @@ import { instructionsFor, MCP_SERVER_NAME, type McpDeps, registerTools } from '.
 // `/mcp/b/:slug`: one bucket's MCP endpoint, stateless, one server per request, on mcp-host's door, which serves
 // modern clients per request and 2025-era ones without a session on the same URL. A client authenticates with one of
 // the owner's API keys, never a session: not a cookie, not a session token, and nothing waives it, because the key is
-// what says whose buckets these are. The key is checked first, so a caller without one learns nothing about which
-// slugs exist (`server/discover` included); then a slug that names no bucket of the key's owner, one whose MCP switch
-// is off, and one outside the key's limit, answer the same 404.
+// what says whose buckets these are. The kit's gate checks the key first, so a caller without one learns nothing about
+// which slugs exist (`server/discover` included); then a slug that names no bucket of the key's owner, one whose MCP
+// switch is off, and one outside the key's limit, answer the same 404.
 
 /** Where one bucket's endpoint is, by its slug. */
 export const MCP_ROUTE = '/mcp/b/:slug';
@@ -57,9 +62,6 @@ export interface McpEndpointDeps {
   secrets: SecretBox;
   fetch: typeof fetch;
 }
-
-/** JSON-RPC's code for a request the server will not serve; the SDK uses it for its own refusals. */
-const JSON_RPC_SERVER_ERROR = -32_000;
 
 const UNAUTHORIZED_MESSAGE = `Send one of the owner's API keys (Settings → API keys) as "Authorization: Bearer ${API_KEY_PREFIX}…".`;
 const NOT_FOUND_MESSAGE = 'No bucket is shared over MCP at this address.';
@@ -100,14 +102,16 @@ async function reachableBucket(db: DB, key: VerifiedKey, slug: string): Promise<
 }
 
 /**
- * Answers a refusal as JSON-RPC, as the SDK answers its own.
+ * Answers a refusal as JSON-RPC, as the kit's gate answers its own: the request's id echoed back, so the client can
+ * match the answer to it.
  *
+ * @param req - The request, for its JSON-RPC id.
  * @param res - The response.
  * @param status - The HTTP status.
  * @param message - What the client is told.
  */
-function refuse(res: Response, status: number, message: string): void {
-  res.status(status).json({ jsonrpc: '2.0', error: { code: JSON_RPC_SERVER_ERROR, message }, id: null });
+function refuse(req: Request, res: Response, status: RefusalStatus, message: string): void {
+  refuseJsonRpc(res, status, message, undefined, jsonRpcIdOf(req.body));
 }
 
 /** What the route resolved for each request it hands the door: the call's context, the key's owner and the bucket. */
@@ -177,6 +181,19 @@ export function mountMcp(app: Express, deps: McpEndpointDeps, door: McpHostHandl
   const { db, auth } = deps;
   const parseJson = express.json({ limit: HTTP_DEFAULTS.mcpBodyLimitBytes });
 
+  // The kit's gate checks the key before the bucket, so a caller without one learns nothing about which slugs exist.
+  // Secure mode and no announcing: every request needs a valid key, and the key it resolves to rides on the request as
+  // the caller, which the handler reads instead of verifying it a second time.
+  const gate = createMcpGate<VerifiedKey>({
+    authMode: AuthMode.Secure,
+    isAnnouncing: () => false,
+    resolveCaller: async (headers) => {
+      const sent = bearerApiKey(headers, API_KEY_PREFIX);
+      return sent === null ? null : verifyKey(auth, sent);
+    },
+    message: UNAUTHORIZED_MESSAGE,
+  });
+
   // `all`, not `post`: clients also send GET and DELETE, and the door answers both itself (405 on a stateless door)
   // rather than Express's HTML 404.
   app.all(
@@ -189,23 +206,24 @@ export function mountMcp(app: Express, deps: McpEndpointDeps, door: McpHostHandl
         }
         const isTooLarge = error instanceof Error && 'type' in error && error.type === 'entity.too.large';
         if (isTooLarge) {
-          refuse(res, HttpStatus.PayloadTooLarge, TOO_LARGE_MESSAGE);
+          refuse(req, res, HttpStatus.PayloadTooLarge, TOO_LARGE_MESSAGE);
           return;
         }
-        refuse(res, HttpStatus.BadRequest, 'The request body is not JSON.');
+        refuse(req, res, HttpStatus.BadRequest, 'The request body is not JSON.');
       });
     },
+    gate,
     async (req, res) => {
-      const sent = bearerApiKey(toHeaders(req.headers), API_KEY_PREFIX);
-      const key = sent === null ? null : await verifyKey(auth, sent);
-      if (key === null) {
-        refuse(res, HttpStatus.Unauthorized, UNAUTHORIZED_MESSAGE);
+      const key = mcpCaller<VerifiedKey>(req);
+      if (key === undefined) {
+        // The gate passed a request without resolving a caller, which its secure mode never does.
+        refuse(req, res, HttpStatus.Unauthorized, UNAUTHORIZED_MESSAGE);
         return;
       }
       const { userId } = key;
       const bucket = await reachableBucket(db, key, String(req.params.slug));
       if (bucket === null) {
-        refuse(res, HttpStatus.NotFound, NOT_FOUND_MESSAGE);
+        refuse(req, res, HttpStatus.NotFound, NOT_FOUND_MESSAGE);
         return;
       }
       const ctx: Context = {
@@ -223,7 +241,7 @@ export function mountMcp(app: Express, deps: McpEndpointDeps, door: McpHostHandl
       } catch (error) {
         console.error(`[mcp] ${req.method} ${mcpPath(bucket.slug)}: ${errorMessage(error)}`);
         if (res.headersSent === false) {
-          refuse(res, HttpStatus.InternalServerError, 'The server failed to answer.');
+          refuse(req, res, HttpStatus.InternalServerError, 'The server failed to answer.');
         }
       }
     },

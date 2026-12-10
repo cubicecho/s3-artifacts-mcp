@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
-import { BOTH_ERAS, type connectLatest } from '@cubicecho/mcp-host/testing';
 import {
   apikeys,
   appSettings,
@@ -14,6 +13,7 @@ import {
   tags,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
+import { bothEras, type Client } from '@cubicecho/server-kit/testing';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Auth } from '../../auth/better-auth.ts';
@@ -41,9 +41,6 @@ import type { MemoryStorage } from '../memory-storage.ts';
 // The real app over a real socket, and the SDK's own client on each protocol era: what an agent actually does. The
 // buckets live in the in-memory backend, whose fetch answers presigned GETs and PUTs as S3 would.
 
-/** A connected SDK client. */
-type Client = Awaited<ReturnType<typeof connectLatest>>;
-
 /** What a tool answered, read the way an agent reads it. */
 interface ToolCall {
   isError: boolean;
@@ -69,7 +66,7 @@ const INVALID_PARAMS = -32_602;
 /** Slugs of the buckets each test uses. */
 const SLUG = { writable: 'artifacts', readOnly: 'notes', off: 'archive', theirs: 'theirs' } as const;
 
-describe.each(BOTH_ERAS)('/mcp/b/:slug, %s era', (_era, connectOn) => {
+describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
   let db: TestDb;
   let auth: Auth;
   let deps: TestStorageDeps;
