@@ -279,7 +279,7 @@ describe('document content routes', () => {
     it.each([
       ['no session', {}],
       ['a token that is no session', { authorization: 'Bearer not-a-session' }],
-      ['an API key', { authorization: 'Bearer s3a_notasession', 'x-api-key': 's3a_notasession' }],
+      ['an API key', { authorization: 'Bearer s3a_notasession' }],
     ])('answers 401 to %s, and keeps the document', async (_case, headers) => {
       const document = await pending();
       const response = await put(document.id, new Uint8Array(BINARY), headers);

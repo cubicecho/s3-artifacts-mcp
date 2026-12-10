@@ -128,7 +128,7 @@ describe.skipIf(isConfigured === false).each(BOTH_ERAS)(
       const url = new URL(mcpPath(slug), `http://127.0.0.1:${address.port}`);
       client = await connectOn(
         { fetch: (request) => fetch(request) },
-        { url: url.href, headers: { 'x-api-key': key } },
+        { url: url.href, headers: { authorization: `Bearer ${key}` } },
       );
     }, TIMEOUT_MS);
 

@@ -8,8 +8,10 @@ import {
 } from '@cubicecho/mcp-host';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import type { Bucket } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { bearerApiKey } from '@cubicecho/server-kit/auth';
+import { toHeaders } from '@cubicecho/server-kit/http';
 import type { RateLimiter } from '@cubicecho/server-kit/rate-limit';
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type Express, type Response } from 'express';
 import { bucketLimitOf, reachesBucket } from '../api-keys/bucket-limit.ts';
 import type { Auth } from '../auth/better-auth.ts';
 import { API_KEY_PREFIX } from '../auth/better-auth.ts';
@@ -58,27 +60,12 @@ export interface McpEndpointDeps {
 
 /** JSON-RPC's code for a request the server will not serve; the SDK uses it for its own refusals. */
 const JSON_RPC_SERVER_ERROR = -32_000;
-/** An `Authorization` header carrying a bearer credential. */
-const BEARER = /^Bearer\s+(.+)$/i;
 
-const UNAUTHORIZED_MESSAGE = `Send one of the owner's API keys (Settings → API keys) as "Authorization: Bearer ${API_KEY_PREFIX}…" or "x-api-key".`;
+const UNAUTHORIZED_MESSAGE = `Send one of the owner's API keys (Settings → API keys) as "Authorization: Bearer ${API_KEY_PREFIX}…".`;
 const NOT_FOUND_MESSAGE = 'No bucket is shared over MCP at this address.';
 const TOO_LARGE_MESSAGE =
   `The request is larger than this endpoint reads. upload_document takes at most ${MCP_DEFAULTS.inlineUploadBytes} ` +
   'bytes of text; send a larger file with create_upload.';
-
-/**
- * The key a request carries, from `x-api-key` or `Authorization: Bearer`.
- *
- * @param req - The request.
- * @returns The key, or undefined when it carries none that looks like one. A cookie is never read.
- */
-function keyOf(req: Request): string | undefined {
-  const header = req.get('x-api-key') ?? req.get('authorization')?.match(BEARER)?.[1];
-  const key = header?.trim();
-  // A session token here is a mistake, not a credential: say so without asking better-auth.
-  return key?.startsWith(API_KEY_PREFIX) ? key : undefined;
-}
 
 /** A key that was checked. */
 interface VerifiedKey {
@@ -209,8 +196,8 @@ export function mountMcp(app: Express, deps: McpEndpointDeps, door: McpHostHandl
       });
     },
     async (req, res) => {
-      const sent = keyOf(req);
-      const key = sent === undefined ? null : await verifyKey(auth, sent);
+      const sent = bearerApiKey(toHeaders(req.headers), API_KEY_PREFIX);
+      const key = sent === null ? null : await verifyKey(auth, sent);
       if (key === null) {
         refuse(res, HttpStatus.Unauthorized, UNAUTHORIZED_MESSAGE);
         return;

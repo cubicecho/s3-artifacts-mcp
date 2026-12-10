@@ -126,7 +126,10 @@ describe.each(BOTH_ERAS)('/mcp/b/:slug, %s era', (_era, connectOn) => {
    * @param [headers] - What every request carries: the owner's key unless a test says otherwise.
    * @returns The client.
    */
-  async function connect(slug: string, headers: Record<string, string> = { 'x-api-key': ownerKey }): Promise<Client> {
+  async function connect(
+    slug: string,
+    headers: Record<string, string> = { authorization: `Bearer ${ownerKey}` },
+  ): Promise<Client> {
     const url = new URL(mcpPath(slug), origin);
     const client = await connectOn({ fetch: (request) => fetch(request) }, { url: url.href, headers });
     clients.push(client);
@@ -265,7 +268,7 @@ describe.each(BOTH_ERAS)('/mcp/b/:slug, %s era', (_era, connectOn) => {
     it.each([
       ['no key', {}],
       ['a key nobody made', { authorization: 'Bearer s3a_notarealkeyatall' }],
-      ['a key nobody made, as x-api-key', { 'x-api-key': 's3a_notarealkeyatall' }],
+      ['an owner’s key as x-api-key, which is no longer read', { 'x-api-key': ownerKey }],
     ])('a request with %s', async (_name, headers) => {
       const response = await post(SLUG.writable, headers);
       expect(response.status).toBe(HttpStatus.Unauthorized);
@@ -286,30 +289,30 @@ describe.each(BOTH_ERAS)('/mcp/b/:slug, %s era', (_era, connectOn) => {
 
     it('a key once it is revoked', async () => {
       const made = await auth.api.createApiKey({ body: { userId: owner, name: 'gone', rateLimitEnabled: false } });
-      expect(await toolNames(SLUG.writable, { 'x-api-key': made.key })).toContain('list_documents');
+      expect(await toolNames(SLUG.writable, { authorization: `Bearer ${made.key}` })).toContain('list_documents');
       // What revokeApiKey does: the row is the key.
       await db.delete(apikeys).where(eq(apikeys.id, made.id));
-      expect((await post(SLUG.writable, { 'x-api-key': made.key })).status).toBe(HttpStatus.Unauthorized);
+      expect((await post(SLUG.writable, { authorization: `Bearer ${made.key}` })).status).toBe(HttpStatus.Unauthorized);
     });
 
     it('an unknown slug, a bucket with MCP off and someone else’s bucket, all with the same 404', async () => {
       const answers = await Promise.all(
         ['no-such-bucket', SLUG.off, SLUG.theirs].map(async (slug) => {
-          const response = await post(slug, { 'x-api-key': ownerKey });
+          const response = await post(slug, { authorization: `Bearer ${ownerKey}` });
           return { status: response.status, body: await response.json() };
         }),
       );
       expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404]);
       expect(new Set(answers.map((answer) => JSON.stringify(answer.body))).size).toBe(1);
       // The same bucket answers its own owner's key.
-      expect(await toolNames(SLUG.theirs, { 'x-api-key': otherKey })).toContain('list_documents');
+      expect(await toolNames(SLUG.theirs, { authorization: `Bearer ${otherKey}` })).toContain('list_documents');
     });
 
     it('a bucket outside the key’s limit, with the 404 an unknown slug gets', async () => {
       const { key } = await auth.api.createApiKey({
         body: { userId: owner, name: 'limited', rateLimitEnabled: false, permissions: { bucket: [readOnlyId] } },
       });
-      const headers = { 'x-api-key': key };
+      const headers = { authorization: `Bearer ${key}` };
       expect(await toolNames(SLUG.readOnly, headers)).toContain('list_documents');
       const outside = await post(SLUG.writable, headers);
       const unknown = await post('no-such-bucket', headers);
@@ -325,7 +328,7 @@ describe.each(BOTH_ERAS)('/mcp/b/:slug, %s era', (_era, connectOn) => {
       const { key } = await auth.api.createApiKey({
         body: { userId: owner, name: 'forged', rateLimitEnabled: false, permissions: { bucket: [theirs.id] } },
       });
-      expect((await post(SLUG.theirs, { 'x-api-key': key })).status).toBe(HttpStatus.NotFound);
+      expect((await post(SLUG.theirs, { authorization: `Bearer ${key}` })).status).toBe(HttpStatus.NotFound);
     });
 
     it.each([
@@ -338,14 +341,14 @@ describe.each(BOTH_ERAS)('/mcp/b/:slug, %s era', (_era, connectOn) => {
     ])('every bucket when the stored limit %s', async (_name, permissions) => {
       const made = await auth.api.createApiKey({ body: { userId: owner, name: 'odd', rateLimitEnabled: false } });
       await db.update(apikeys).set({ permissions }).where(eq(apikeys.id, made.id));
-      const response = await post(SLUG.writable, { 'x-api-key': made.key });
+      const response = await post(SLUG.writable, { authorization: `Bearer ${made.key}` });
       expect(response.status).toBe(HttpStatus.NotFound);
     });
 
     it('a body past the cap, as JSON-RPC', async () => {
       const response = await post(
         SLUG.writable,
-        { 'x-api-key': ownerKey },
+        { authorization: `Bearer ${ownerKey}` },
         'x'.repeat(HTTP_DEFAULTS.mcpBodyLimitBytes + 1),
       );
       expect(response.status).toBe(HttpStatus.PayloadTooLarge);
