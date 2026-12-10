@@ -37,8 +37,7 @@ COPY app/package.json app/
 # dev tools as "devOptional" and keep them unless both are omitted (about 200 MB
 # of the image). The one optional dependency the server loads is nodemailer, copied in
 # below; the other optional packages in the lockfile are esbuild's, rolldown's and lightningcss's
-# per-platform binaries, which are build tools, and @escape.tech/graphql-armor-types,
-# which only server-kit's /graphql could reach.
+# per-platform binaries, which are build tools.
 RUN npm ci --omit=dev --omit=optional --include-workspace-root --workspace @cubicecho/s3-artifacts-mcp-db --workspace @cubicecho/s3-artifacts-mcp-server \
  && npm cache clean --force
 
