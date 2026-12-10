@@ -139,6 +139,12 @@ compose -f docker-compose.quickstart.yml up -d`. Migrations run at boot. To
 stay on one release, set `S3AM_VERSION` (for example `1.3.0`) in the `.env`;
 it defaults to `latest`.
 
+**Upgrading to 5.0.0: the MCP document parameter.** Every document tool names
+its parameter `id`: `complete_upload` takes `id` where it took `documentId`, and
+`create_upload` answers `id` where it answered `documentId`. Nothing on the
+instance changes. Agents read the tools' schemas when they connect, and one
+that still sends `documentId` is told to send `id`.
+
 **Upgrading to 4.0.0: sign-in.** `SECURE_LOCAL_NET` and `EXPOSE_MAGIC_LINK` are no
 longer read, and sign-in links are no longer written to the log. Sessions you have
 keep working. Before you sign out, pair a provider, set `SMTP_URL`, or know the
