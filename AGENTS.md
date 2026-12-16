@@ -10,7 +10,7 @@ content routes and the MCP endpoints), `db/` (schema and connection). One contai
 of it.
 
 It started as a copy of Engrafo (`apps/engrafo`), stripped to what this scope
-needs. The agreed design is [`.agents/plan.md`](.agents/plan.md). Read it
+needs. The agreed design is [`_agents/plan.md`](_agents/plan.md). Read it
 before adding a feature: it has the data model, the GraphQL surface, the MCP
 tools and the build order.
 
@@ -109,7 +109,7 @@ s3-artifacts-mcp/
 │       ├── defaults.ts      # POOL_DEFAULTS, APP_SETTINGS_DEFAULTS (the columns' defaults)
 │       ├── ssl.ts           # requiresSsl
 │       └── index.ts         # The DB type, the singleton, closeDatabase
-├── .agents/plan.md          # The agreed design
+├── _agents/plan.md          # The agreed design
 ├── .github/workflows/       # ci (check, postgres, integration, boot), release (semantic-release, GHCR)
 ├── Dockerfile               # node:26-slim, no OCR packages, runtime installs without dev or optional packages
 ├── docker-compose.dev.yml   # Postgres + RustFS for development
@@ -739,7 +739,7 @@ dependency that needs an optional package would lose it here: check the
 lockfile before adding one, and `docker run --rm --entrypoint ls <image>
 node_modules` after.
 
-## Later — see .agents/plan.md
+## Later — see _agents/plan.md
 
 v1 is built. What it leaves out on purpose (more accounts, links through the
 app, link passwords) is listed under

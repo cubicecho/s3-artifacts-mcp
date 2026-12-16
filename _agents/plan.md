@@ -130,7 +130,7 @@ s3-artifacts-mcp/
 │   ├── mcp/               # access, tools, endpoint, uploads, content-types
 │   └── __tests__/
 ├── db/src/models/         # auth, users, sso-providers, app-settings, buckets, documents, tags, document-tags, share-links
-├── .agents/plan.md        # this file
+├── _agents/plan.md        # this file
 ├── AGENTS.md  CLAUDE.md -> AGENTS.md  README.md  .env.example
 ├── Dockerfile  docker-compose.yml  docker-compose.dev.yml  docker-compose.quickstart.yml
 ```
