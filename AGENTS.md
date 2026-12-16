@@ -17,6 +17,7 @@ Read the ones that touch your change before starting it.
   glossary.
 - [Map](_agents/map.md): packages, folders, entry points, outside systems, generated
   paths, deployment and ports.
+- [Constraints](_agents/constraints.md): limits and targets every change must keep.
 - [Decisions](_agents/decisions/): why things are the way they are. Read the record
   before undoing one; a change of mind is a new record.
 - [Conventions](_agents/conventions.md): where this project differs from the shared
@@ -24,6 +25,8 @@ Read the ones that touch your change before starting it.
   rules. These override them.
 - [Traps](_agents/traps.md): read before changing the app's shell, pages or stories,
   the test setup, boot, storage clients, or GraphQL fields added to generated types.
+- [Security](_agents/security.md): read before changing input handling, permissions or
+  secrets.
 
 ## Skills to load
 
