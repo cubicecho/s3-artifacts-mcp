@@ -91,3 +91,19 @@ describe('preflight', { timeout: SLOW_START_MS }, () => {
     expect(runPreflight({ [name]: 'false' }).stderr).toBe('');
   });
 });
+
+// Preflight is only worth anything if it runs before the db package, which throws a stack trace at import when
+// DATABASE_URL is missing. Each entry imports it first, followed by a blank line so Biome's import sort leaves it
+// there. This asserts the outcome rather than the position: the db package's top-level await happens to make its
+// throw asynchronous today, so preflight still wins from lower down, but nothing promises that.
+describe('each entry point', { timeout: SLOW_START_MS }, () => {
+  it.each(['index.ts', 'recover.ts'])('runs preflight before anything else in %s', (entry) => {
+    const script = fileURLToPath(new URL(`../../${entry}`, import.meta.url));
+    const env = { PATH: process.env.PATH ?? '' };
+
+    const { status, stderr } = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/^\[preflight\] DATABASE_URL is required/);
+  });
+});
