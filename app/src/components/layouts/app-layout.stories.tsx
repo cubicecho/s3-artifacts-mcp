@@ -39,6 +39,22 @@ function Page({ title }: { title: string }) {
   );
 }
 
+/**
+ * The nearest element above one that scrolls it.
+ *
+ * @param element - Something inside the scrolled area.
+ * @returns The first ancestor whose own overflow scrolls and has more to show than fits, or null.
+ */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  const ancestor = element.parentElement;
+  if (ancestor === null) {
+    return null;
+  }
+  const { overflowY } = getComputedStyle(ancestor);
+  const scrolls = (overflowY === 'auto' || overflowY === 'scroll') && ancestor.scrollHeight > ancestor.clientHeight;
+  return scrolls ? ancestor : scrollerOf(ancestor);
+}
+
 const meta = {
   title: 'Layouts/AppLayout',
   component: AppLayout,
@@ -117,6 +133,38 @@ export const Narrow: Story = {
     // The theme lives on Settings → Appearance, so neither the bar nor the sidebar has one.
     await expect(canvas.queryByRole('radiogroup', { name: 'Theme' })).not.toBeInTheDocument();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  },
+};
+
+/**
+ * A page longer than the window scrolls its own body, and the shell stays the window's height. Without `h-svh` on the
+ * shell, or a `min-h-0` on any flex parent between it and the page, the body grows instead: the window scrolls, and
+ * the page's header and the sidebar scroll away with it.
+ */
+export const PageBodyScrolls: Story = {
+  args: {
+    contentSlot: (
+      <PageLayout
+        title="Documents"
+        // Twice the window's height whatever the fonts measure, so the page is longer than the window by definition.
+        contentSlot={<p className="h-[200svh]">The end of a long page.</p>}
+      />
+    ),
+  },
+  parameters: { router: { initialEntries: [ROUTES.documents] } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const heading = canvas.getByRole('heading', { name: 'Documents' });
+    const headingTop = heading.getBoundingClientRect().top;
+    const body = scrollerOf(canvas.getByText('The end of a long page.'));
+    await expect(body).not.toBeNull();
+
+    body?.scrollTo({ top: body.scrollHeight });
+
+    await expect(body?.scrollTop).toBeGreaterThan(0);
+    await expect(heading.getBoundingClientRect().top).toBe(headingTop);
+    const page = canvasElement.ownerDocument.documentElement;
+    await expect(page.scrollHeight).toBeLessThanOrEqual(page.clientHeight);
   },
 };
 
