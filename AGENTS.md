@@ -230,8 +230,7 @@ deleted bucket stays in the limit and matches nothing, so a key never widens.
 `http/app.ts` returns the Express app with nothing listening. `index.ts` is the
 only file that opens a port, a connection or a signal handler. That split is
 what lets `http/app.test.ts` run the real app on a random port. There is no
-CORS: the server serves its own client, and Yoga's default of answering every
-origin is off in `graphql/handler.ts`. Later dependencies (the storage
+CORS ([security](_agents/security.md#never)). Later dependencies (the storage
 registry) go in through `createApp`, never as a module-level instance.
 
 **Boot waits, shutdown drains.** `prepareDatabase` runs before `migrate`: it waits for

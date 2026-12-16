@@ -17,7 +17,7 @@ Limits imposed from outside, which the project can't choose.
 | A presigned URL lasts at most 7 days | SigV4, so every share link | `server/src/core/defaults.ts::SHARE_LINK_DEFAULTS` (`maxExpiryHours`: 168); `server/src/__tests__/share-links/resolvers.test.ts`, `server/src/__tests__/app-settings/resolvers.test.ts` |
 | One PUT carries at most 5 GiB | S3's PutObject, so an MCP `create_upload` | `server/src/core/defaults.ts::MCP_DEFAULTS` (`maxPresignedPutBytes`); `server/src/__tests__/mcp/endpoint.test.ts` |
 | One CopyObject copies at most 5 GiB, so a larger re-key or move copies in parts | S3's CopyObject | `server/src/core/defaults.ts::COPY_DEFAULTS` (`maxSingleCopyBytes`); `server/src/__tests__/storage/s3.integration.test.ts` |
-| An upload is at most 10,000 parts, so at most 50 GiB | lib-storage's 10,000 parts of `UPLOAD_DEFAULTS.partSizeBytes` (8 MiB, about 78 GiB) | `server/src/core/defaults.ts::UPLOAD_DEFAULTS` (`maxUploadBytes`); `server/src/__tests__/app-settings/resolvers.test.ts` refuses a limit past it. Nothing checks that `maxUploadBytes` stays under 10,000 × `partSizeBytes` |
+| An upload is at most 10,000 parts, so the upload limit stays at 50 GiB, under their 78 GiB | lib-storage's 10,000 parts of `UPLOAD_DEFAULTS.partSizeBytes` (8 MiB, about 78 GiB) | `server/src/core/defaults.ts::UPLOAD_DEFAULTS` (`maxUploadBytes`); `server/src/__tests__/app-settings/resolvers.test.ts` refuses a limit past it. Nothing checks that `maxUploadBytes` stays under 10,000 × `partSizeBytes` |
 | Some providers refuse the SDK's default checksums | Backblaze B2, older MinIO | See [traps](traps.md#the-sdks-default-checksums) |
 
 ## Targets
