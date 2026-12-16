@@ -334,8 +334,8 @@ up. Making a row ready is `markReady` and restarting its sweep clock is
 Object keys are `<uuid>-<ascii filename>` at the bucket's top level. The size
 limit is the owner's `app_settings.max_upload_bytes`, read by both
 `createDocumentUpload` and the PUT (a limit lowered in between refuses the PUT
-with 413), and never past `UPLOAD_DEFAULTS.maxUploadBytes` (50 GiB, bounded by
-lib-storage's 10,000 parts of `partSizeBytes`). The upload panel reads the
+with 413), and never past `UPLOAD_DEFAULTS.maxUploadBytes`
+([constraints](_agents/constraints.md#fixed)). The upload panel reads the
 limit from the server (`lib/upload-limit.ts`); don't write a number into the
 app.
 
@@ -362,7 +362,7 @@ the bucket, not this database, decides whether one opens.**
   type. Only a `ready` document (CONFLICT otherwise). A permission or expiry
   left out takes the owner's `app_settings` default. The expiry is a whole
   number of hours from `SHARE_LINK_DEFAULTS.minExpiryHours` to
-  `maxExpiryHours` (168, SigV4's limit): BAD_USER_INPUT otherwise. There is no
+  `maxExpiryHours` ([constraints](_agents/constraints.md#fixed)): BAD_USER_INPUT otherwise. There is no
   "never".
 - The URL is sealed with `SecretPurpose.ShareLinkUrl` and read back only by
   `ShareLink.url` for the owner, which answers null (not an error) once
@@ -382,7 +382,7 @@ the bucket, not this database, decides whether one opens.**
   key, copy deleted) and STORAGE_ERROR says nothing was revoked: a link shown as
   revoked must really be dead. A scanned file leaves the owner's key for an
   app-made one, and the confirm says so. Copies past `COPY_DEFAULTS.maxSingleCopyBytes`
-  (CopyObject's 5 GiB) go in parts.
+  go in parts ([constraints](_agents/constraints.md#fixed)).
 - Rotating a bucket's access key kills every link signed with it; the bucket
   form warns when the key changes on edit.
 
@@ -429,7 +429,7 @@ document.
 Streamable HTTP with a server per request, on one door (`createMcpDoor`, built
 from the kit's `/mcp`, which re-exports mcp-host — installed as the kit's peer,
 never imported directly) that serves 2026-07-28 clients and 2025-era ones on the
-same URL. index.ts builds the door and closes it on shutdown, before the
+same URL ([constraints](_agents/constraints.md#targets)). index.ts builds the door and closes it on shutdown, before the
 database. The kit's gate (`createMcpGate`) checks the key, then the route checks
 the bucket, and hands both to the door through a `WeakMap` keyed on the request;
 the door keeps one `createMcpServer` factory per set of instructions. Every MCP
@@ -458,8 +458,8 @@ to break:
   `structuredContent`.
 - **Uploads reuse the app's lifecycle.** `upload_document` and `create_upload`
   make the row with `createPendingDocument` (so the owner's upload limit holds);
-  `create_upload` also caps at `MCP_DEFAULTS.maxPresignedPutBytes` (one PUT, 5
-  GiB). The presigned PUT (`Storage.presignPut`) is signed for
+  `create_upload` also caps at `MCP_DEFAULTS.maxPresignedPutBytes`
+  ([constraints](_agents/constraints.md#fixed)). The presigned PUT (`Storage.presignPut`) is signed for
   `public_endpoint` with `content-type` and `content-length` in the signature
   ([traps](_agents/traps.md#the-presigner-leaves-upload-headers-unsigned)). `complete_upload` heads the
   object, refuses (and removes) a size mismatch, hashes it once and calls
@@ -568,9 +568,8 @@ sliding-window limiter, `/columns`' `id()`, `/mcp`'s door and key gate
 checks and MCP era helpers (`bothEras`, `connectModern`). The rest is still this
 repo's own.
 
-**Postgres 18 or later**, for the `uuidv7()` every id defaults to. The compose
-files, CI and PGlite (0.5 is Postgres 18) move together, and
-`__tests__/db/postgres-version.test.ts` fails when they don't. The data volume
+**Postgres 18 or later** ([constraints](_agents/constraints.md#fixed)). The compose
+files, CI and PGlite move together. The data volume
 mounts at `/var/lib/postgresql` and **keeps its name across majors**
 ([0018](_agents/decisions/0018-postgres-volume-keeps-its-name.md)).
 
@@ -628,7 +627,8 @@ The rules are in `cubicecho_frontend` → `testing.md`. What is particular here:
 
 - Biome, single quotes, 2-space indent, 120 columns, trailing commas. CI runs
   `npx biome ci .`.
-- `server/` and `db/` have no build step: Node 26 strips types on load.
+- `server/` and `db/` have no build step: Node strips types on load
+  ([constraints](_agents/constraints.md#fixed)).
 - Tunables, log prefixes, error codes and imports: [conventions](_agents/conventions.md#house-rules).
 - Comments explain why. Everything else is in `cubicecho_typescript` and
   `coding-standards`.
