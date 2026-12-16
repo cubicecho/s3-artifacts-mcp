@@ -479,7 +479,7 @@ are untouched.
 
 ## Design decisions
 
-The full list, with reasons, is in [`_agents/plan.md`](_agents/plan.md). The
+The full list, with reasons, is in [`_agents/decisions/`](_agents/decisions/). The
 ones that shape what you see:
 
 - **One owner.** Every other address is refused at sign-up. Rows still carry an

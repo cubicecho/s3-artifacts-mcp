@@ -40,10 +40,11 @@ Which library does each job, so a change doesn't add a second one for the same j
 - **Tunables live in `server/src/core/defaults.ts`** (`db/src/defaults.ts` for
   `POOL_DEFAULTS` and `APP_SETTINGS_DEFAULTS`; `app/src/defaults.ts` for the app), as
   `<CONCEPT>_DEFAULTS` groups with the unit in the member name. No module states a tunable
-  of its own.
+  of its own. The shape is in `cubicecho_typescript` → "Defaults".
 - **Every log line says where it came from**: `[server]`, `[db]`, `[auth]`, `[sso]`,
   `[setup]`, `[preflight]`, `[moves]`. No emoji. Never log secrets, setup tokens or sign-in
-  links.
+  links. The setup code the server made up is logged on its one line, while there is no
+  owner, and nowhere else.
 - **Failures a client reads are `GraphQLError`s** with a code from
   `server/src/core/errors.ts::ErrorCode`; tests compare against `ErrorCode`, not a string.
   Caught values are read with `errorMessage(error)`.
@@ -53,5 +54,3 @@ Which library does each job, so a change doesn't add a second one for the same j
 - **Server test helpers** live in `server/src/__tests__/helpers.ts`, and the in-memory
   storage in `server/src/__tests__/memory-storage.ts`. **Story mock servers** live in
   `app/src/components/domain/*-fixtures.ts`.
-- **Commits** are Conventional Commits with no AI attribution, never `--force`-pushed;
-  only `feat` and `fix` release anything.
