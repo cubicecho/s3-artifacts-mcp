@@ -44,9 +44,8 @@ Which library does each job, so a change doesn't add a second one for the same j
 - **Every log line says where it came from**, with a bracketed prefix naming the part
   that wrote it: `[server]`, `[db]`, `[preflight]`, `[setup]`, `[auth]`, `[sso]`, `[mcp]`,
   `[documents]`, `[upload]`, `[download]`, `[share-links]`, `[sweeper]`, `[moves]`. A new
-  part gets a prefix of its own. No emoji. Never log secrets, setup tokens or sign-in
-  links. The setup code the server made up is logged on its one line, while there is no
-  owner, and nowhere else.
+  part gets a prefix of its own. No emoji. What a log line must never hold is in
+  [security](security.md#never).
 - **Failures a client reads are `GraphQLError`s** with a code from
   `server/src/core/errors.ts::ErrorCode`; tests compare against `ErrorCode`, not a string.
   Caught values are read with `errorMessage(error)`.

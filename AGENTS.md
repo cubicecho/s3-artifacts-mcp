@@ -67,7 +67,7 @@ what is about the network.** Everything else is a setting in the UI.
 | Var | Why it is in env |
 |---|---|
 | `DATABASE_URL` | Settings live in the database. |
-| `BETTER_AUTH_SECRET` | Signs sessions, and derives the key bucket secrets and share URLs are encrypted with. Rotating it makes every stored bucket secret unreadable; Settings then asks for each again. |
+| `BETTER_AUTH_SECRET` | Signs sessions, and derives the keys that seal bucket secrets and share URLs ([security](_agents/security.md#secrets) says what rotating it breaks). |
 | `APP_URL` (optional) | Magic-link and OIDC redirect URLs. |
 | `PORT` (optional) | Listening port. |
 | `TRUST_PROXY` (optional) | The sign-in throttle needs it before anyone is signed in. |
@@ -104,13 +104,8 @@ The rules are in `cubicecho_backend` → `schema.md`. What is particular here:
   `build-schema.ts`.
 - **Ids are `UUID`, not `ID`.** It is the generated scalar, and hand-written SDL
   must declare it too, or a variable will not typecheck against it.
-- **Tables kept out of the schema** are excluded in `build-schema.ts`:
-  better-auth's (`sessions`, `accounts`, `verifications`, `apikeys`),
-  and `sso_providers`, which holds client secrets. A table with a secret column
-  excludes that column: `buckets.secret_access_key_enc` and `share_links.url_enc`.
-  Mutations that return such a row build it with drizzle-graphql's
-  `resolveSelection`, so the column cannot leak through a hand-written path.
-  (drizzle-graphql warns at codegen that generated inserts for both tables can
+- **Tables and columns with secrets are kept out of the schema** in `build-schema.ts`
+  ([security](_agents/security.md#never)). (drizzle-graphql warns at codegen that generated inserts for both tables can
   never succeed. That is expected: every generated write is off.)
 
 ## Rules that carry weight
@@ -125,27 +120,19 @@ sign-up, not an assumption in queries:** every user table carries `user_id` and
 is scoped by it, so multi-user later is additive. Never read "the" user, and
 never skip the scope because there is only one.
 
-**Every table needs a `scope` entry.** `graphql/tenancy.ts` maps each table to
-a `RowScope` that is ANDed into the SQL of every generated read. A table
-missing from `scope` is visible to any caller, and nothing else in the code
-will say so. `tenancy.test.ts` fails when you forget. Don't delete the test to
-make it pass. Server-decided columns (`user_id`) go in `contextValues`.
+**Every table needs a `scope` entry** in `graphql/tenancy.ts`, a `RowScope` ANDed
+into the SQL of every generated read; a table missing from it is visible to any
+caller ([security](_agents/security.md#never)). Server-decided columns (`user_id`) go in `contextValues`.
 
-**Report `NOT_FOUND`, never `FORBIDDEN`, for a row.** A row that doesn't exist
-or isn't the caller's answers `NOT_FOUND`, and so does an id that is not a
-UUID. `FORBIDDEN` is only for instance-level refusals: the owner gate,
-setting up without the code, and pairing SSO as anyone but the owner
-([0021](_agents/decisions/0021-not-found-for-rows.md)).
+**Report `NOT_FOUND`, never `FORBIDDEN`, for a row**, and for an id that is not a
+UUID ([security](_agents/security.md#never)).
 
 **Auth is better-auth, reached through GraphQL.** `createAuth(db, opts)` in
 `auth/better-auth.ts` builds the instance, and it travels on the context
 (`ctx.auth`). The only REST routes are the two legs of an OIDC sign-in.
-Passwords are off. better-auth's own rate limiter never runs for `auth.api.*`
-calls, so every sign-in mutation calls `throttle` first, keyed by client
-address (`TRUST_PROXY`) and by email. Links are emailed through `SMTP_URL`, and an
-instance without it has no magic-link plugin at all (`sendsMagicLinks`). **A link is
-never logged and never in a response.** `SMTP_URL` needs `APP_URL` (preflight): with
-no `APP_URL` a link takes its address from the request, which a stranger chooses.
+Passwords are off. Every sign-in mutation calls `throttle` first
+([security](_agents/security.md#trust-boundaries)). Links are emailed through `SMTP_URL`, and an
+instance without it has no magic-link plugin at all (`sendsMagicLinks`).
 nodemailer is an optional dependency, imported by the first link, and the Dockerfile
 copies it in because the image omits optional packages.
 
@@ -158,10 +145,8 @@ Rules that are easy to break:
 - **The first account comes from `setUp` or an OIDC callback, and nothing else.** The
   kit's `setupPlugin` hook runs before this app's `refuseSecondUser`. Until then no
   link is emailed.
-- **Guessing the code is throttled on one budget**, `AuthFlow.SetUp`, shared by
-  `setUp` and a signed-out `pairSso`. A new place that takes the code shares it.
-- **`authConfig.setup` never says the code**, only whether one is needed and whether
-  it is in the log.
+- **Guessing the code, and what `authConfig.setup` may say about it**, are in
+  [security](_agents/security.md#trust-boundaries).
 - **The owner's address is unverified**, so the setup page asks for it twice and
   `changeEmail` fixes it until a link or a provider verifies it.
 - **Getting back in** is a provider, an emailed link, a link from `createSignInLink`
@@ -182,8 +167,7 @@ setup code, or in Settings → Auth by the owner at any time. The work is
 (server-kit's `signInPlugins` in `auth/better-auth.ts`): it registers the app by Dynamic
 Client Registration (RFC 7591), keeps the provider as an `sso_providers` row,
 deletes the client at the provider on unpair (RFC 7592) and forgets the row
-even when the provider is unreachable. The setup token is never logged or
-stored. Rules that are easy to break:
+even when the provider is unreachable. Rules that are easy to break:
 
 - **The instance is built once, at boot, and never rebuilt.** A pairing is a row,
   which the plugin reads per sign-in, and it trusts the provider's origins (a LAN
@@ -229,8 +213,7 @@ Details are in `cubicecho_backend` → `sso.md` and the plugin's README.
 **API keys are minted only by a session.** They are better-auth's api-key
 plugin, prefix `s3a_`, minted with `rateLimitEnabled: false` (the plugin's
 default of ten a day starves an agent). A key cannot mint its successor or a
-sign-in link, and nothing waives one. A key reaches only the MCP endpoints; a
-session reaches only `/graphql` and `/api`.
+sign-in link, and nothing waives one ([security](_agents/security.md#never)).
 
 **A key may be limited to buckets, and an unreadable limit reaches none**
 (`api-keys/bucket-limit.ts`). The limit is the key's own `permissions`
@@ -295,9 +278,8 @@ accounts and providers (AWS S3, MinIO, RustFS, Backblaze B2 side by side).
 Providers are only presets (`buckets/presets.ts`) that fill the form; there is
 no Cloudflare R2 preset. Rules that are easy to break:
 
-- **Secrets are sealed** by `core/secrets.ts` (AES-256-GCM, key from
-  `BETTER_AUTH_SECRET` by HKDF, a purpose bound in as AAD) and never returned.
-  A secret that no longer opens is `Bucket.secretReadable: false`, not a crash.
+- **Secrets are sealed** by `core/secrets.ts` (AES-256-GCM, a purpose bound in as
+  AAD; [security](_agents/security.md#secrets)).
 - **The `StorageRegistry` caches by bucket id only**, never by provider or
   endpoint, and every bucket write calls `invalidate`. It is injected through
   `createApp` and read from the context, so tests hand in the in-memory backend
@@ -436,19 +418,12 @@ the door keeps one `createMcpServer` factory per set of instructions. Every MCP
 test runs on both eras (the kit's `/testing` `bothEras()`). Rules that are easy
 to break:
 
-- **The key first, then the bucket.** The kit's gate (`createMcpGate`, secure
-  mode, no announcing) resolves the caller from an `s3a_` key in
-  `Authorization: Bearer` (the kit's `bearerApiKey`) and nothing else: not a
-  cookie, not a session token, and nothing waives it. The key it resolved to
-  rides on the request (`mcpCaller`), so the route reads it instead of checking
-  it twice. Without a valid key every request is 401, so a stranger learns
-  nothing about slugs. With one, an unknown slug, another owner's bucket, a
-  bucket with `mcp_enabled` off and one outside the key's limit all answer the
-  same 404.
-- **One scope rule.** Every document an MCP tool reads goes through
-  `inBucket` in `mcp/access.ts` (the key owner's rows in the endpoint's
-  bucket). A document elsewhere answers the same `NO_SUCH_DOCUMENT` as a missing
-  one. Add a query there, never beside it.
+- **The key first, then the bucket** ([security](_agents/security.md#trust-boundaries)). The key the
+  kit's gate (`createMcpGate`, secure mode, no announcing) resolved rides on the
+  request (`mcpCaller`), so the route reads it instead of checking it twice.
+- **One scope rule.** Every document an MCP tool reads goes through `inBucket` in
+  `mcp/access.ts`. A document elsewhere answers the same `NO_SUCH_DOCUMENT` as a
+  missing one. Add a query there, never beside it.
 - **Every tool re-reads the bucket row** (`currentBucket`), so switching MCP off
   or making it read-only holds from the next call. Write tools are registered
   only when the bucket is `mcp_writable` as the request arrives, and each still
@@ -537,18 +512,11 @@ document and carries the owner's `user_id` like every table, so both have a
   counts. A tag renamed, recoloured or deleted refetches `LIBRARY_QUERIES` too.
 
 **The content routes are same-origin and must stay safe as such.**
-`/api/documents/:id/content` is served from the app's own origin, so an
-uploaded file could otherwise run script as the app:
-
-- `PUT` takes only a session bearer header (no cookies, no API keys). `GET`
-  takes the bearer header or a `?t=` from `Document.contentUrl`, because
-  `<img>`, `<iframe>` and `<video>` cannot send headers. `t` is an HMAC over
-  id, object key, download flag and expiry (15 minutes), keyed by HKDF from
-  `BETTER_AUTH_SECRET`. Any bad, stale or foreign token is 404, never 401/403.
-- Every response has `nosniff`; everything but passive inline types (non-SVG
-  images, audio, video, PDF, plain text) gets `Content-Security-Policy:
-  sandbox`. Don't widen that list. The app never renders uploaded HTML.
-- No CORS headers on `/api`, ever.
+`/api/documents/:id/content` is served from the app's own origin, so an uploaded
+file could otherwise run script as the app. `GET` takes a `?t=` from
+`Document.contentUrl` because `<img>`, `<iframe>` and `<video>` cannot send
+headers. What each method accepts and which headers every response carries are in
+[security](_agents/security.md#trust-boundaries).
 
 **The bucket tree starts collapsed and stays the owner's.** `bucket-tree` passes
 `defaultOpen={[]}` to cubeui's `FileTree` (whose default is `"all"`). Nothing
