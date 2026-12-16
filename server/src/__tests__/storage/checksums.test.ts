@@ -15,11 +15,22 @@ vi.mock('@aws-sdk/client-s3', async (importOriginal) => {
 
   /** An S3 client that keeps what it was built with and sent, and reaches no service. */
   class RecordingS3Client extends sdk.S3Client {
+    /**
+     * Builds the real client and records its config.
+     *
+     * @param config - What `createS3Storage` built the client with.
+     */
     constructor(config: S3ClientConfig) {
       super(config);
       recorded.configs.push(config);
     }
 
+    /**
+     * Records a command instead of sending it.
+     *
+     * @param command - The command the storage sent.
+     * @returns An empty response; no service is reached.
+     */
     // biome-ignore lint/suspicious/noExplicitAny: matches the SDK's overloaded `send`, which a fake cannot name
     override send(command: any): Promise<any> {
       recorded.commands.push(command);

@@ -8,7 +8,12 @@ import { forwardedHeaders } from '../../http/forwarded.ts';
 
 const ORIGIN = 'https://docs.example.com';
 
-/** Fetch-style headers that are not the global `Headers` class, as Yoga's are. */
+/**
+ * Fetch-style headers that are not the global `Headers` class, as Yoga's are.
+ *
+ * @param entries - Header names and values.
+ * @returns An object with only `forEach`, like Yoga's headers.
+ */
 function yogaStyleHeaders(entries: Record<string, string>): {
   forEach(callback: (value: string, name: string) => void): void;
 } {
