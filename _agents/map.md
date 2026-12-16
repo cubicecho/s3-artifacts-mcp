@@ -73,8 +73,8 @@ One phrase per folder: the concept it holds.
 Root files worth knowing: `Dockerfile`, `docker-compose.dev.yml` (Postgres and RustFS for
 development), `docker-compose.yml` (the stack, built from this checkout),
 `docker-compose.quickstart.yml` (the stack, pulled from GHCR: what self-hosters paste),
-`vitest.config.ts` (the node, dom and storybook projects), `no-negation.grit` (a Biome
-plugin).
+`vitest.config.ts` (the node, dom and storybook projects), `biome.json` (lint and format,
+and the vendored files it leaves alone).
 
 ## Architecture invariants
 
