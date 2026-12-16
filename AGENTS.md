@@ -2,24 +2,28 @@
 
 ## What this is
 
-A small, self-hostable document store over S3-compatible buckets, built so that
-**an agent can generate an artifact, upload it over MCP to a bucket, create a
-share link and hand that link to its user.** One person owns the instance. One
-monorepo (npm workspaces): `app/` (frontend), `server/` (GraphQL API, the
-content routes and the MCP endpoints), `db/` (schema and connection). One container serves all
-of it.
+A small, self-hosted document store over S3-compatible buckets, so that an agent
+can upload an artifact over MCP and hand its user a share link. One person owns an
+instance, and one container serves it. It started as a copy of Engrafo
+(`apps/engrafo`). v1 is finished and released; what it is for and what it won't
+do are in the [vision](_agents/vision.md).
 
-It started as a copy of Engrafo (`apps/engrafo`), stripped to what this scope
-needs. The agreed design is [`.agents/plan.md`](.agents/plan.md). Read it
-before adding a feature: it has the data model, the GraphQL surface, the MCP
-tools and the build order.
+## Project notes
 
-**Where the build is:** v1 is done, all seven steps of the plan. Sign-in, API
-keys, health, settings, buckets, documents (upload, scan, preview, rename,
-delete, the bucket tree), share links (with re-keying), `app_settings`, the
-per-bucket MCP endpoints and tags exist, and step 7 shipped them: the image,
-the compose files, CI with the RustFS integration job, and the release to GHCR.
-What comes next is under "Later" in the plan.
+Read the ones that touch your change before starting it.
+
+- [Vision](_agents/vision.md): what this is for, who uses it, and what it won't do.
+- [Domain model](_agents/domain-model.md): concepts, actors, lifecycles, invariants,
+  glossary.
+- [Map](_agents/map.md): packages, folders, entry points, outside systems, generated
+  paths, deployment and ports.
+- [Decisions](_agents/decisions/): why things are the way they are. Read the record
+  before undoing one; a change of mind is a new record.
+- [Conventions](_agents/conventions.md): where this project differs from the shared
+  coding standards and the `cubicecho_*` skills, the library for each job, and house
+  rules. These override them.
+- [Traps](_agents/traps.md): read before changing the app's shell, pages or stories,
+  the test setup, boot, storage clients, or GraphQL fields added to generated types.
 
 ## Skills to load
 
@@ -34,88 +38,8 @@ here.
 | Components, pages, forms, stories | `cubicecho_frontend`, then `cubeui` before adding or updating a registry item |
 | Commits, branches, releases | `cubicecho_typescript` → `git.md` |
 
-This repo departs from `cubicecho_backend` in two places, on purpose: the
-layout (D2 in the plan) and the registry (GHCR only, see "Images go to GHCR"
-under [Rules that carry weight](#rules-that-carry-weight)).
-
-## Tech stack
-
-As Engrafo, minus OCR, pgvector and the embedding model.
-
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, Vite, react-router, Apollo Client 4 |
-| UI | Tailwind CSS v4, cubeui (shadcn registry), TanStack Form |
-| API | graphql-yoga 6 on Express 5, drizzle-graphql generated schema + SDL extensions |
-| Database | Drizzle `1.0.0-rc.5` + PostgreSQL 18 (`postgres-js`); PGlite 0.5 in tests only |
-| Auth | better-auth (magic link, api-key plugin), `@better-auth/sso` with `@cubicecho/better-auth-oidc-pairing` (OIDC providers paired from a setup URL) |
-| Shared server code | `@cubicecho/server-kit` (sign-in and setup, static files, database boot, id columns, schema checks) |
-| Storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/lib-storage` |
-| MCP | `@cubicecho/mcp-host` (SDK v2), stateless Streamable HTTP on both protocol eras, hand-written tools |
-| Testing | Vitest (node on PGlite, dom), Storybook + Playwright |
-| Tooling | Biome, Node 26 ESM with no server build, semantic-release, Docker (`node:26-slim`) |
-
-Packages: `@cubicecho/s3-artifacts-mcp-app`, `@cubicecho/s3-artifacts-mcp-server`,
-`@cubicecho/s3-artifacts-mcp-db`.
-
-## Project structure
-
-As of step 7.
-
-```
-s3-artifacts-mcp/
-├── app/                     # Frontend (Vite SPA, built to app/dist)
-│   ├── .storybook/          # main/preview + the Apollo mocking the stories run on
-│   ├── vitest.config.ts     # The `storybook` test project (real Chromium)
-│   └── src/
-│       ├── __generated__/   # Generated GraphQL types (not committed)
-│       ├── components/
-│       │   ├── ui/          # cubeui primitives: vendored, not linted
-│       │   ├── *.tsx        # cubeui shells (PageLayout, CardLayout, SidebarLayout, LoadState, …)
-│       │   ├── layouts/     # app-layout (the sidebar shell around every signed-in page), require-auth
-│       │   └── domain/      # bucket-tree, bucket-sidebar, upload-panel, upload-dialog, document-preview-card, document-details-card,
-│       │                    #   setup-instance (the setup page, and what its owner sees next), account-card, device-link-card, rename-document-dialog, move-document-dialog, document-move-status, bucket-settings, bucket-form-dialog, bucket-secret-dialog, bucket-test-report, sso-pairing (the providers card and the paste form), api-key-settings,
-│       │                    #   document-share-links, share-link-dialog, share-link-list, share-link-settings, link-expiry-field, general-settings, mcp-settings,
-│       │                    #   document-table, document-filter-bar, document-tags-card, tag-chip, tag-picker, tag-form-dialog, bulk-tag-dialog,
-│       │                    #   and the stories' mock servers (*-fixtures.ts)
-│       ├── routes/          # login, verify, sso, link, settings (Buckets, Share links, MCP, General, Auth, API keys, Appearance), documents (/), document (/documents/:id), tags (/tags)
-│       ├── lib/             # apollo, auth, library (the tree's and list's one query), document-filters, tags, upload, upload-limit, share-links, content-url, mcp, settings-tabs, page, cn()
-│       └── main.tsx         # Providers + the router
-├── server/                  # GraphQL API (port 3005)
-│   ├── __generated__/       # Generated SDL (not committed)
-│   └── src/
-│       ├── recover.ts       # The recovery command: prints a sign-in link for the owner
-│       ├── index.ts         # Boot only: preflight, wait for Postgres, migrate, createApp, listen, stop on a signal
-│       ├── core/            # config, defaults, wire, errors, postgres-errors, validation, context, preflight, limiter, preload-env, secrets
-│       ├── http/            # app (createApp), health, shutdown, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
-│       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
-│       ├── auth/            # better-auth (with the owner gate), owner, email, recovery, throttle, admin, resolvers
-│       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin)
-│       ├── api-keys/        # resolvers: list, make and revoke the caller's API keys; bucket-limit (which buckets a key reaches)
-│       ├── buckets/         # presets, input (validation, slugs), test (the connection probe), sdl, resolvers
-│       ├── storage/         # storage (the Storage interface), s3 (one bucket), registry (all of them)
-│       ├── documents/       # keys, create, scan, rekey, move (asking) and mover (the background work), upload (PUT stream in), download (GET stream out), content-url, sweep, sdl, resolvers
-│       ├── share-links/     # create (signing), expiry, state, sdl, resolvers
-│       ├── tags/            # names (the name rules, shared with MCP), tagging (links, by id and by name), sdl, resolvers
-│       ├── app-settings/    # app-settings (read, bounds, update), sdl, resolvers
-│       ├── mcp/             # endpoint (/mcp/b/:slug, the key), access (the bucket scope), tools, uploads, content-types
-│       └── __tests__/       # Server tests, in the same folders as src; helpers.ts at the root
-├── db/
-│   ├── drizzle/             # Generated migrations (committed)
-│   └── src/
-│       ├── models/          # auth (better-auth's tables), users, sso-providers, buckets, documents, document-moves, share-links, app-settings, tags, document-tags
-│       ├── schema.ts        # Every model
-│       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
-│       ├── defaults.ts      # POOL_DEFAULTS, APP_SETTINGS_DEFAULTS (the columns' defaults)
-│       ├── ssl.ts           # requiresSsl
-│       └── index.ts         # The DB type, the singleton, closeDatabase
-├── .agents/plan.md          # The agreed design
-├── .github/workflows/       # ci (check, postgres, integration, boot), release (semantic-release, GHCR)
-├── Dockerfile               # node:26-slim, no OCR packages, runtime installs without dev or optional packages
-├── docker-compose.dev.yml   # Postgres + RustFS for development
-├── docker-compose.yml       # The whole stack, built from this checkout
-└── docker-compose.quickstart.yml  # The whole stack, pulled from GHCR: what self-hosters paste
-```
+Where this repo departs from them on purpose is in
+[conventions](_agents/conventions.md#exceptions-to-the-shared-standards).
 
 ## Commands
 
@@ -135,18 +59,7 @@ npm run build-storybook  # Static Storybook to app/storybook-static
 
 `npm run check && npm test` is the gate. Run it before saying a change is done.
 
-## Ports and environment
-
-| What | Port |
-|---|---|
-| Server (API, and the app in production) | 3005 |
-| Vite dev server | 3001 |
-| Dev Postgres | 5437 |
-| Dev RustFS API / console | 9010 / 9011 |
-
-The ports differ from Engrafo's (3004, 3000, 5436, 9000/9001) so both run on one
-machine. Change one and change it everywhere it is written: `HTTP_DEFAULTS`,
-`app/vite.config.ts`, the compose files, `.env.example` and the README.
+## Environment
 
 **The environment holds only what is needed before the owner can sign in, or
 what is about the network.** Everything else is a setting in the UI.
@@ -163,8 +76,8 @@ what is about the network.** Everything else is a setting in the UI.
 | `DB_CONNECT_TIMEOUT_MS` (optional) | Boot, before the database answers. |
 
 - **Don't add an env var for a setting.** A value the owner may change goes in
-  the UI (from step 4, the `app_settings` row), checked against a limit in
-  `core/defaults.ts`. Engrafo's `S3_*`, `MAX_UPLOAD_BYTES`, `OIDC_*` and
+  the UI (a column of the `app_settings` row), checked against a limit in
+  `core/defaults.ts` ([why](_agents/decisions/0012-settings-in-the-ui-not-env.md)). Engrafo's `S3_*`, `MAX_UPLOAD_BYTES`, `OIDC_*` and
   `SESSION_STORE` are gone on purpose. Don't bring them back.
 - **Only `core/config.ts`, `core/preflight.ts` and the db package read
   `process.env`.** Everything else asks config.
@@ -202,7 +115,7 @@ The rules are in `cubicecho_backend` → `schema.md`. What is particular here:
 
 ## Rules that carry weight
 
-**One owner (D1).** Whoever sets the instance up owns it, and every
+**One owner** ([0001](_agents/decisions/0001-one-owner.md)). Whoever sets the instance up owns it, and every
 other address is refused. The gate is better-auth's
 `databaseHooks.user.create.before` in `auth/better-auth.ts`, so it holds for
 magic link and OIDC alike. It refuses with `FORBIDDEN` and the message "this
@@ -221,11 +134,8 @@ make it pass. Server-decided columns (`user_id`) go in `contextValues`.
 **Report `NOT_FOUND`, never `FORBIDDEN`, for a row.** A row that doesn't exist
 or isn't the caller's answers `NOT_FOUND`, and so does an id that is not a
 UUID. `FORBIDDEN` is only for instance-level refusals: the owner gate,
-setting up without the code, and pairing SSO as anyone but the owner.
-
-**Codes everywhere.** Every failure a client reads is a `GraphQLError` whose code
-is a member of `ErrorCode` (`core/errors.ts`). Tests compare against `ErrorCode`,
-not a string. Caught values are read with `errorMessage(error)`.
+setting up without the code, and pairing SSO as anyone but the owner
+([0021](_agents/decisions/0021-not-found-for-rows.md)).
 
 **Auth is better-auth, reached through GraphQL.** `createAuth(db, opts)` in
 `auth/better-auth.ts` builds the instance, and it travels on the context
@@ -287,8 +197,8 @@ stored. Rules that are easy to break:
   (`createSessionToken`), not only a `userId`.
 - **Anything that builds a URL gets `forwardedHeaders(ctx.origin, …)`** (`http/forwarded.ts`):
   pairing, which registers the redirect URI, and the two browser legs in `http/sso.ts`.
-  With no `APP_URL` the base URL is per request, from those headers. Yoga's headers are
-  not the global `Headers` class, so nothing checks `instanceof Headers`.
+  With no `APP_URL` the base URL is per request, from those headers. Never check
+  `instanceof Headers` ([traps](_agents/traps.md#yogas-headers-are-not-headers)).
 - **Several providers, up to `AUTH_DEFAULTS.oidcMaxProviders` (5).** The GraphQL
   (`sso/resolvers.ts`, `auth/resolvers.ts`) is:
   `authConfig.ssoProviders: [SsoProvider!]!` (`providerId`, `name`, `signInPath`),
@@ -309,15 +219,10 @@ stored. Rules that are easy to break:
   `path` is one of sso's (`isSsoSignIn`), and fills it with the local part only for the
   other sign-ups (a magic link asks for no name). Filling it there for OIDC too would
   lose the username.
-- **The id token is not required.** `main` once had genericOAuth's
-  `requireIdTokenVerification: true`; `@better-auth/sso` verifies an id token whenever
-  the provider sends one but has no option to refuse a token response without one (it
-  reads userinfo instead, over the back channel). Don't add a workaround here; it
-  belongs in the plugin or upstream.
-- **There is no move from the old pairing table.** `oidc_settings` (one provider, signed
-  in through genericOAuth) was moved into `sso_providers` at boot by 1.6.0 and is dropped
-  since. Don't bring a move back: an instance upgrading from before 1.6.0 starts 1.6.0
-  once first, or pairs again.
+- **The id token is not required.** Don't add a workaround here; it belongs in the
+  plugin or upstream ([0022](_agents/decisions/0022-oidc-id-token-not-required.md)).
+- **There is no move from the old pairing table** (`oidc_settings`). Don't bring one
+  back ([0023](_agents/decisions/0023-no-move-from-oidc-settings.md)).
 
 Details are in `cubicecho_backend` → `sso.md` and the plugin's README.
 
@@ -349,32 +254,12 @@ Postgres, creates a missing database, and refuses a server older than 18 with no
 answers `{ ok, version }`, and 503 while Postgres is unreachable. The image's
 healthcheck reads it.
 
-**`import './core/preflight.ts';` stays first in `server/src/index.ts`,**
-followed by a blank line so Biome's import sort leaves it there. It must run
-before `@cubicecho/s3-artifacts-mcp-db` is imported.
-
-**Tunables live in `core/defaults.ts`** (`db/src/defaults.ts` for
-`POOL_DEFAULTS`), as `<CONCEPT>_DEFAULTS` groups with the unit in the
-member name. No module states a tunable of its own. The shape is in
-`cubicecho_typescript` → "Defaults".
-
-**Every log line says where it came from**: `[server]`, `[db]`, `[auth]`,
-`[sso]`, `[setup]`, `[preflight]`. No emoji. Never log secrets, setup tokens or
-sign-in links. The setup code the server made up is logged on its one line, while
-there is no owner, and nowhere else.
-
 **`UNAUTHENTICATED` means the session expired.** The client drops its token on
 it and goes to `/login`. A bad magic link is `BAD_USER_INPUT`, which must not
 sign anyone out.
 
 **An empty state means the server said "none", never that we failed to ask.**
 `LoadState` takes the failure rung before the empty one.
-
-**The browser is not in a secure context.** A self-hosted instance is reached
-over plain HTTP at a LAN address, so `crypto.randomUUID`, `crypto.subtle` and
-`navigator.clipboard` are undefined there. Use `clientId()` in place of
-`crypto.randomUUID()`, and feature-check the rest. Dev never catches this,
-because Vite serves on `localhost`.
 
 **The chrome is cubeui's chrome.** That means `SidebarLayout` with a `Sidebar`,
 the palette from `app/cubeui-tokens.css`, and the registry's components for
@@ -393,17 +278,8 @@ upstream. Write cubeui the way cubeui is written:
 everything inside `RequireAuth`, so "signed in" and "has the sidebar" cannot
 drift apart. `/login`, `/auth/verify`, `/auth/sso` and `/auth/link` are a
 `CenteredCardLayout` each. Adding a screen means a route in `main.tsx` and an
-entry in `NAV_ITEMS`. Two things are easy to break:
-
-- `h-svh`, and `min-h-0` on every flex ancestor between the shell and the page.
-  Without them `PageLayout`'s body grows instead of scrolling.
-- The theme is applied by the inline script in `index.html` (cubeui's
-  `THEME_PRE_PAINT_SCRIPT`), not in React. Done in React, dark mode flashes
-  white on every load.
-
-**`PageLayout width="full"` pads nothing.** cubeui's chassis puts `px-4` on the
-body only with the `page` and `prose` columns, so every full-width page passes
-`FULL_WIDTH_BODY` (`lib/page.ts`) in `contentClassName`.
+entry in `NAV_ITEMS`. The shell's height, the theme script and full-width padding
+are easy to break: read [traps](_agents/traps.md) first.
 
 **Settings sections are tabs in the query string** (`?tab=`), a `Link` per tab,
 so a section can be linked and survives a reload. An unknown tab opens the
@@ -428,11 +304,8 @@ no Cloudflare R2 preset. Rules that are easy to break:
   (`__tests__/memory-storage.ts`).
 - **Two clients per bucket**, because a signature covers the host: `endpoint`
   for the server, `public_endpoint` for signing share links and MCP upload URLs.
-- **Clients send checksums only when required**
-  (`requestChecksumCalculation` / `responseChecksumValidation` =
-  `WHEN_REQUIRED`). The SDK's default flexible checksums are refused by B2 and
-  older MinIO. For the same reason a single-key delete is `DeleteObject`, not
-  `DeleteObjects`.
+- **Clients send checksums only when required**, and a single-key delete is
+  `DeleteObject` ([traps](_agents/traps.md#the-sdks-default-checksums)).
 - **`testBucket` runs before every save** that changes the connection: head
   bucket, put, get, share link (presign on `public_endpoint` and fetch), delete.
   A failure before the share link refuses the save with `BAD_USER_INPUT` and
@@ -480,7 +353,7 @@ checked against are in `core/defaults.ts` (`UPLOAD_DEFAULTS.min/maxUploadBytes`,
 and a field on `updateAppSettings`, never an env var. The cache keys
 `AppSettings` by `userId` (`TYPE_POLICIES` in `lib/apollo.ts`), so select it.
 
-**Share links are presigned GETs on the bucket's `public_endpoint` (D5), and
+**Share links are presigned GETs on the bucket's `public_endpoint` ([0005](_agents/decisions/0005-share-links-are-presigned-on-the-bucket.md)), and
 the bucket, not this database, decides whether one opens.**
 
 - `createShareLink` (`share-links/create.ts`, shared with MCP through its
@@ -549,7 +422,7 @@ too-long name is skipped and reported. The unique `(bucket_id, object_key)`
 index with `ON CONFLICT DO NOTHING` makes a repeat or a racing scan add
 nothing twice. One scan adds at most `SCAN_DEFAULTS.maxImports`, then says
 `truncated`; the next carries on. A key with a `/` in it is still shown flat
-(D11). Deleting a scanned document deletes the owner's object, as for any
+([0008](_agents/decisions/0008-tags-in-postgres-and-no-folders.md)). Deleting a scanned document deletes the owner's object, as for any
 document.
 
 **MCP is one endpoint per bucket, `/mcp/b/:slug`** (`mcp/`), stateless
@@ -587,8 +460,8 @@ to break:
   make the row with `createPendingDocument` (so the owner's upload limit holds);
   `create_upload` also caps at `MCP_DEFAULTS.maxPresignedPutBytes` (one PUT, 5
   GiB). The presigned PUT (`Storage.presignPut`) is signed for
-  `public_endpoint` with `content-type` and `content-length` in the signature;
-  the presigner leaves them unsigned unless told. `complete_upload` heads the
+  `public_endpoint` with `content-type` and `content-length` in the signature
+  ([traps](_agents/traps.md#the-presigner-leaves-upload-headers-unsigned)). `complete_upload` heads the
   object, refuses (and removes) a size mismatch, hashes it once and calls
   `markReady`; on a ready document it answers it again.
 - **Tags are named, not picked.** `upload_document` and `create_upload` take
@@ -623,7 +496,7 @@ to break:
   "Authorization: Bearer …"` command. `--header` is variadic, so it stays after
   the name and URL. Vite proxies `/mcp` in dev.
 
-**Tags are the owner's (D8), kept in Postgres, never as S3 object tags (D11).**
+**Tags are the owner's, kept in Postgres, never as S3 object tags** ([0008](_agents/decisions/0008-tags-in-postgres-and-no-folders.md)).
 `tags` holds the name and a `#rrggbb` colour; `document_tags` links a tag to a
 document and carries the owner's `user_id` like every table, so both have a
 `scope` entry. Rules that are easy to break:
@@ -677,12 +550,6 @@ uploaded file could otherwise run script as the app:
   sandbox`. Don't widen that list. The app never renders uploaded HTML.
 - No CORS headers on `/api`, ever.
 
-**A field added to a generated type needs `id` in the query.** drizzle-graphql
-adds the primary key only when a query names no column, so `Bucket.secretReadable`
-and `Document.contentUrl` read it through `parentIdOf` (`graphql/parent-id.ts`),
-which answers BAD_USER_INPUT, not NOT_FOUND, when it is missing. Use it for any
-new added field, and always select `id` in the app.
-
 **The bucket tree starts collapsed and stays the owner's.** `bucket-tree` passes
 `defaultOpen={[]}` to cubeui's `FileTree` (whose default is `"all"`). Nothing
 opens a bucket but a press: not a reload, an upload, or a document page. A
@@ -690,10 +557,6 @@ bucket the owner opened stays open through a refetch. Expansion is not saved.
 Stories cover all three. The tree and the documents list share the `Library`
 query; anything that adds or removes a bucket or document refetches it
 (`LIBRARY_QUERIES`).
-
-**`app/src/components/ui/` is vendored** from the cubeui registry and kept as
-published, so `shadcn add` can update it. `biome.json` turns lint and format off
-there. The cubeui shells one level up are the same.
 
 **From `@cubicecho/server-kit` come** `/auth`'s sign-in plugins, setup gate and
 sign-in links, `/auth-mode`'s `AuthMode`, `/http`'s `createStaticHandler` (404 for
@@ -708,14 +571,11 @@ repo's own.
 **Postgres 18 or later**, for the `uuidv7()` every id defaults to. The compose
 files, CI and PGlite (0.5 is Postgres 18) move together, and
 `__tests__/db/postgres-version.test.ts` fails when they don't. The data volume
-mounts at `/var/lib/postgresql`, and **kept its name from 17 on purpose**: the 18
-image refuses a 17 volume, where a new volume name would boot an empty instance
-that the first visitor to sign in would own. Do the same at the next major.
+mounts at `/var/lib/postgresql` and **keeps its name across majors**
+([0018](_agents/decisions/0018-postgres-volume-keeps-its-name.md)).
 
-**Images go to GHCR, and nowhere else.** The image is
-`ghcr.io/cubicecho/s3-artifacts-mcp`. The release workflow has no Docker Hub
-login or push, and every compose file and the README name the GHCR image. This
-overrides `cubicecho_backend` → `deploy.md`, which makes Docker Hub primary.
+**Images go to GHCR, and nowhere else** ([0015](_agents/decisions/0015-images-on-ghcr-only.md)).
+Every compose file and the README name `ghcr.io/cubicecho/s3-artifacts-mcp`.
 `docker-compose.quickstart.yml` is a published artifact (the README links its
 raw URL on `main`). It pulls `:${S3AM_VERSION:-latest}` and never grows a
 `build:` key. Its header comments are install instructions, and the README's
@@ -728,23 +588,13 @@ and runs `npm run test:integration` with Vitest's JSON reporter. A suite with no
 `S3AM_IT_ENDPOINT` skips itself and passes, so the next step fails the job
 unless every `server/src/__tests__/**/*.integration.test.ts` file ran and every
 test in it passed, none skipped or todo. A new integration file only has to
-match that name; it needs a real bucket to have run, never an in-memory one.
+match that name; it needs a real bucket to have run, never an in-memory one
+([0016](_agents/decisions/0016-integration-job-fails-on-a-skip.md)).
 
-**The runtime image installs with `--omit=dev --omit=optional`.** better-auth
-and drizzle-orm name vitest, drizzle-kit, PGlite and React as optional peers,
-which npm marks `devOptional` and keeps unless both kinds are omitted: about
-200 MB of build tools. The only optional-only packages in the lockfile are
-esbuild's, rolldown's and lightningcss's platform binaries, and nodemailer, which the Dockerfile copies in. A runtime
-dependency that needs an optional package would lose it here: check the
-lockfile before adding one, and `docker run --rm --entrypoint ls <image>
-node_modules` after.
-
-## Later — see .agents/plan.md
-
-v1 is built. What it leaves out on purpose (more accounts, links through the
-app, link passwords) is listed under
-"Later" in the plan. When you build one, move its rules up into "Rules that
-carry weight" and the structure tree.
+**The runtime image installs with `--omit=dev --omit=optional`**
+([0017](_agents/decisions/0017-runtime-image-omits-optional-packages.md)). A runtime dependency that
+needs an optional package would lose it: check the lockfile before adding one, and
+`docker run --rm --entrypoint ls <image> node_modules` after.
 
 ## Stories are the frontend tests
 
@@ -769,38 +619,26 @@ The rules are in `cubicecho_frontend` → `testing.md`. What is particular here:
   the page is the subject, and it is the one that catches schema drift. Every
   story gets a fresh `ApolloProvider`.
 - **Accessibility failures are test failures**: `a11y: { test: 'error' }`.
-- **Three vitest projects, and the order matters.** `node` (PGlite) and `dom`
-  (jsdom) are `groupOrder: 0`. `storybook` (Chromium) is `groupOrder: 1` with
-  `fileParallelism: false`, so it runs last and alone. Run alongside the
-  browser, PGlite times out in a `beforeEach`, which is the wrong place to look.
 - Every route and every domain component state (empty, loading, error, filled)
   has a story.
-- **A story leaves no Radix menu, select or dialog open.** One left open keeps
-  `aria-hidden` on the rest of the page for the stories after it: close it at
-  the end. After picking from a select, wait for its options to go before
-  querying the page by role, for the same reason.
-- **A dialog may still be fading in** on CI's slower runner, so a visibility
-  check right after opening one goes in `waitFor`. A dialog story that ends
-  with it open renders it through a wrapper that unmounts it on `onClose`, and
-  presses Cancel (and Discard) at the end.
+- **The test projects' order, overlays left open and dialogs still fading in** have
+  each caught someone: read [traps](_agents/traps.md) before writing a story.
 
 ## Code style
 
 - Biome, single quotes, 2-space indent, 120 columns, trailing commas. CI runs
-  `npx biome ci .`. `biome.json` is strict JSON, so no comments in it.
-- `server/` and `db/` have no build step: Node 26 strips types on load. Relative
-  imports there carry `.ts`. `app/` is bundled by Vite and omits it.
-- **Never add `--preserve-symlinks`.** It resolves the db workspace to its path
-  inside `node_modules`, and Node refuses to strip types under there.
+  `npx biome ci .`.
+- `server/` and `db/` have no build step: Node 26 strips types on load.
+- Tunables, log prefixes, error codes and imports: [conventions](_agents/conventions.md#house-rules).
 - Comments explain why. Everything else is in `cubicecho_typescript` and
   `coding-standards`.
 
 ## Generated output
 
-`server/__generated__/`, `app/src/__generated__/` and `.env` are never
-committed. Run `npm run codegen` after any schema change; CI regenerates from
-scratch. Migrations in `db/drizzle/` are committed and never hand-edited once
-shipped (`cubicecho_typescript` → `git.md`).
+Generated and vendored paths, and the command that rebuilds each, are in the
+[map](_agents/map.md#generated-and-vendored). Run `npm run codegen` after any schema
+change; CI regenerates from scratch. A shipped migration is never hand-edited
+(`cubicecho_typescript` → `git.md`).
 
 ## Git conventions
 
