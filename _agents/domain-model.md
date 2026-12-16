@@ -95,8 +95,10 @@ stateDiagram-v2
   failed --> [*]: dismissDocumentMove
 ```
 
-Every transition is a guarded update on the move's current state (`advance` in
-`server/src/documents/mover.ts::createDocumentMover`). A finished move has no row.
+Every transition is an update guarded on the move's current state: `advance` in
+`server/src/documents/mover.ts::createDocumentMover`, or, where the document switches
+object, `switchOver` and `switchBack` in the same file, which change the move and the
+document in one transaction. A finished move has no row.
 `server/src/documents/mover.ts::startMoveRecovery` finishes or undoes unowned moves at boot
 and on a timer.
 

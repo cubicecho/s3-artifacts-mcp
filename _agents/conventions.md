@@ -41,8 +41,10 @@ Which library does each job, so a change doesn't add a second one for the same j
   `POOL_DEFAULTS` and `APP_SETTINGS_DEFAULTS`; `app/src/defaults.ts` for the app), as
   `<CONCEPT>_DEFAULTS` groups with the unit in the member name. No module states a tunable
   of its own. The shape is in `cubicecho_typescript` → "Defaults".
-- **Every log line says where it came from**: `[server]`, `[db]`, `[auth]`, `[sso]`,
-  `[setup]`, `[preflight]`, `[moves]`. No emoji. Never log secrets, setup tokens or sign-in
+- **Every log line says where it came from**, with a bracketed prefix naming the part
+  that wrote it: `[server]`, `[db]`, `[preflight]`, `[setup]`, `[auth]`, `[sso]`, `[mcp]`,
+  `[documents]`, `[upload]`, `[download]`, `[share-links]`, `[sweeper]`, `[moves]`. A new
+  part gets a prefix of its own. No emoji. Never log secrets, setup tokens or sign-in
   links. The setup code the server made up is logged on its one line, while there is no
   owner, and nowhere else.
 - **Failures a client reads are `GraphQLError`s** with a code from

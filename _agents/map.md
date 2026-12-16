@@ -117,7 +117,7 @@ Not edited by hand.
 | `server/__generated__/` | `npm run codegen` | No |
 | `app/src/__generated__/` | `npm run codegen` | No |
 | `db/drizzle/` | `npm run db:generate`, after a change to `db/src/models/` | Yes: migrations ship, and a shipped one is never edited |
-| `app/src/components/ui/` and the cubeui shells in `app/src/components/` | `npx shadcn add` from the cubeui registry | Yes, kept as published; lint and format off in `biome.json` |
+| `app/src/components/ui/`, the cubeui shells in `app/src/components/`, cubeui's helpers in `app/src/lib/` (`utils.ts`, `tree.ts`, `format.ts`, `color.ts` and the rest) and `app/cubeui-*.css` | `npx shadcn add` from the cubeui registry | Yes, kept as published; lint and format off in `biome.json`, whose `overrides` list is the exact set |
 | `app/dist/` | `npm run build` | No |
 | `app/storybook-static/` | `npm run build-storybook` | No |
 
