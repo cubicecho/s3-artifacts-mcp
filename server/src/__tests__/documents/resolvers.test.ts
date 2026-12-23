@@ -1,5 +1,11 @@
 import { APP_SETTINGS_DEFAULTS } from '@cubicecho/s3-artifacts-mcp-db/defaults';
-import { appSettings, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import {
+  appSettings,
+  type Document,
+  DocumentStatus,
+  documents,
+  documentVersions,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DOCUMENT_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
@@ -14,6 +20,8 @@ import {
   createTestSecrets,
   createUser,
   insertBucket,
+  insertDocument,
+  insertLiveVersion,
   resetTestDb,
   type TestDb,
 } from '../helpers.ts';
@@ -87,12 +95,30 @@ describe('document resolvers', () => {
         bucketId,
         title: 'Quarterly report',
         filename: 'Quarterly report.pdf',
-        objectKey: `${document.id}-Quarterly-report.pdf`,
+        objectKey: `${document.id}-v1-Quarterly-report.pdf`,
         contentType: 'application/pdf',
         size: 1234,
         sha256: null,
         status: DocumentStatus.PendingUpload,
         bucket: { id: bucketId, name: 'Artifacts' },
+      });
+    });
+
+    it('makes the document with a version 1 of the same key, and none live yet', async () => {
+      const { document } = await start();
+      const { document: read } = await client().expectOk(
+        `query ($id: UUID!) {
+          document(where: { id: { eq: $id } }) {
+            liveVersion { id }
+            versions { number objectKey size sha256 contentType label createdBy }
+          }
+        }`,
+        { id: document.id },
+      );
+      const { objectKey, size, sha256, contentType } = document;
+      expect(read).toEqual({
+        liveVersion: null,
+        versions: [{ number: 1, objectKey, size, sha256, contentType, label: null, createdBy: 'owner' }],
       });
     });
 
@@ -239,6 +265,47 @@ describe('document resolvers', () => {
       const { code } = await client().expectError(DELETE, { id: document.id });
       expect(code).toBe(ErrorCode.StorageError);
       expect((await client().expectOk(LIST)).documents).toEqual([{ id: document.id }]);
+    });
+
+    describe('a document with two versions', () => {
+      let document: Document;
+      let keys: string[];
+
+      beforeEach(async () => {
+        document = await insertDocument(db, { userId: owner, bucketId });
+        const second = await insertLiveVersion(db, document);
+        keys = [document.objectKey, second.objectKey];
+        for (const key of keys) {
+          backend.bucket('artifacts').objects.set(key, { body: Buffer.from('bytes'), contentType: 'text/plain' });
+        }
+      });
+
+      it('deletes both objects and both versions', async () => {
+        expect(await client().expectOk(DELETE, { id: document.id })).toEqual({ deleteDocument: true });
+        expect([...backend.bucket('artifacts').objects.keys()]).toEqual([]);
+        expect(await db.select().from(documentVersions)).toEqual([]);
+      });
+
+      it('still serves the live version when the bucket refuses part way, and finishes when tried again', async () => {
+        const bucket = backend.bucket('artifacts');
+        const remove = bucket.delete;
+        bucket.delete = async (asked) => {
+          if (asked.includes(keys[1])) {
+            throw Object.assign(new Error('refused'), { name: 'SlowDown' });
+          }
+          await remove(asked);
+        };
+        const { code, message } = await client().expectError(DELETE, { id: document.id });
+        expect(code).toBe(ErrorCode.StorageError);
+        expect(message).toMatch(/SlowDown.*Only 1 of its older versions/);
+        expect([...bucket.objects.keys()]).toEqual([keys[1]]);
+        expect((await client().expectOk(LIST)).documents).toEqual([{ id: document.id }]);
+
+        bucket.delete = remove;
+        await client().expectOk(DELETE, { id: document.id });
+        expect([...bucket.objects.keys()]).toEqual([]);
+        expect((await client().expectOk(LIST)).documents).toEqual([]);
+      });
     });
 
     it('answers NOT_FOUND for someone else’s document, and keeps it', async () => {

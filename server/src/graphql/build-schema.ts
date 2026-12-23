@@ -24,6 +24,7 @@ const ENUM_NAMES: Readonly<Record<string, string>> = Object.freeze({
   bucket_provider: 'BucketProvider',
   document_status: 'DocumentStatus',
   document_move_state: 'DocumentMoveState',
+  document_version_creator: 'DocumentVersionCreator',
   share_link_permission: 'ShareLinkPermission',
   share_link_creator: 'ShareLinkCreator',
 });

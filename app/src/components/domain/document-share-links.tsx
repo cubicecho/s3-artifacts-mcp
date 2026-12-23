@@ -43,7 +43,10 @@ const RekeyDocument = graphql(`
   }
 `);
 
-/** The key an upload is stored at: `<uuid>-<name>`. Anything else is where a scan found the file. */
+/**
+ * The start of a key the app made: `<uuid>-v<n>-<name>`, or `<uuid>-<name>` from before versions. Anything else is
+ * where a scan found the file.
+ */
 const APP_MADE_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i;
 
 /** The document as the card needs it. */

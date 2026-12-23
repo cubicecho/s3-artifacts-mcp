@@ -1,6 +1,17 @@
 import { id } from '@cubicecho/server-kit/columns';
-import { bigint, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  type AnyPgColumn,
+  bigint,
+  index,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { buckets } from './buckets.ts';
+import { documentVersions } from './document-versions.ts';
 import { users } from './users.ts';
 
 /** Where a document is in its life. */
@@ -36,14 +47,16 @@ export const documents = pgTable(
     title: text('title').notNull(),
     // As the file was called when it was uploaded, or the last segment of a scanned file's key: what a download saves as.
     filename: text('filename').notNull(),
-    // `<objectId>-<sanitized filename>` at the bucket's top level (server/src/documents/keys.ts), or
-    // wherever a scanned file already was.
+    // This and the type, size and hash below are the live version's (version 1's while pending), changed with it in
+    // one transaction (server/src/documents/versions.ts).
     objectKey: text('object_key').notNull(),
     contentType: text('content_type').notNull(),
     size: bigint('size', { mode: 'number' }).notNull(),
     // Hex. Null until the upload has finished, and for a scanned file, whose bytes the server never read.
     sha256: text('sha256'),
     status: documentStatus('status').notNull().default(DocumentStatus.PendingUpload),
+    // The version served. Null exactly while the document is pending. The live version cannot be deleted by itself.
+    liveVersionId: uuid('live_version_id').references((): AnyPgColumn => documentVersions.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -56,6 +69,8 @@ export const documents = pgTable(
     index('idx_documents_bucket_id_status').on(table.bucketId, table.status),
     // One document per object: a scan that finds a key already listed skips it, even when two scans race.
     uniqueIndex('uq_documents_bucket_object_key').on(table.bucketId, table.objectKey),
+    // Read when a version is deleted, to check that no document serves it.
+    index('idx_documents_live_version_id').on(table.liveVersionId),
   ],
 );
 

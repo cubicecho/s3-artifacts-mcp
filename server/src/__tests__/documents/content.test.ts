@@ -19,7 +19,9 @@ import {
   createTestDb,
   createTestStorageDeps,
   createUser,
+  expectLiveVersionCopied,
   insertBucket,
+  insertDocument,
   resetTestDb,
   type TestDb,
   type TestStorageDeps,
@@ -117,25 +119,16 @@ describe('document content routes', () => {
    * @param overrides - Columns to change.
    * @returns The row.
    */
-  async function pending(overrides: Partial<Document> = {}): Promise<Document> {
-    const id = crypto.randomUUID();
-    const filename = overrides.filename ?? 'Résumé 2026.bin';
-    const [row] = await db
-      .insert(documents)
-      .values({
-        id,
-        userId: owner,
-        bucketId,
-        title: 'Résumé 2026',
-        filename,
-        objectKey: objectKeyFor(id, filename),
-        contentType: 'application/octet-stream',
-        size: BINARY.length,
-        status: DocumentStatus.PendingUpload,
-        ...overrides,
-      })
-      .returning();
-    return row;
+  function pending(overrides: Partial<Document> = {}): Promise<Document> {
+    return insertDocument(db, {
+      userId: owner,
+      bucketId,
+      filename: 'Résumé 2026.bin',
+      contentType: 'application/octet-stream',
+      size: BINARY.length,
+      status: DocumentStatus.PendingUpload,
+      ...overrides,
+    });
   }
 
   /**
@@ -209,6 +202,7 @@ describe('document content routes', () => {
       });
       expect(bucket.objects.get(document.objectKey)).toEqual({ body: BINARY, contentType: document.contentType });
       expect(await reread(document.id)).toMatchObject({ status: DocumentStatus.Ready, sha256: sha256(BINARY) });
+      expect(await expectLiveVersionCopied(db, document.id)).toMatchObject([{ number: 1, createdBy: 'owner' }]);
     });
 
     it('takes a body with its length declared', async () => {
@@ -450,7 +444,7 @@ describe('document content routes', () => {
     it('answers 404 once the object key has changed', async () => {
       const document = await ready(BINARY);
       const signed = signedContentUrl(deps.secrets, document, false);
-      const rekeyed = objectKeyFor(crypto.randomUUID(), document.filename);
+      const rekeyed = objectKeyFor(crypto.randomUUID(), 1, document.filename);
       await db.update(documents).set({ objectKey: rekeyed }).where(eq(documents.id, document.id));
       bucket.objects.set(rekeyed, { body: BINARY, contentType: document.contentType });
       expect((await fetch(`${origin}${signed}`)).status).toBe(HttpStatus.NotFound);
