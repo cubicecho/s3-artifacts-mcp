@@ -45,6 +45,7 @@ const COLUMN_DOCS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     sha256:
       'The SHA-256 of the bytes, in hex. Null until the upload has finished, and for a scanned file, whose bytes were never read.',
     status: '`pending_upload` while its bytes are on their way, `ready` once they are in the bucket.',
+    shared: 'Whether anyone who can reach the server opens the document at its `artifactUrl`, with no sign-in.',
   }),
   documentMoves: Object.freeze({
     documentId: 'The document. Null once it has been deleted.',

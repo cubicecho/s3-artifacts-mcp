@@ -1,15 +1,18 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import express, { type ErrorRequestHandler, type Request, type Router } from 'express';
+import { configuredArtifactOrigin } from '../core/config.ts';
 import { ErrorCode } from '../core/errors.ts';
 import { HttpStatus } from '../core/wire.ts';
+import { ARTIFACT_PREFIX } from '../http/artifacts.ts';
 import { RouteError, sendRouteError } from '../http/route-error.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import { contentHeaders, createDocumentSender } from './download.ts';
-import { findReadyDocument } from './rows.ts';
+import { findSharedDocument } from './rows.ts';
 
-// `GET /a/:id`: a ready document at a link that never expires, streamed from its bucket through the
-// server. It opens for anyone who has the id, with no session, key or token. Every id that opens
-// nothing falls through to the one 404 in http/artifacts.ts, so none of them says why.
+// `GET /a/:id`: a shared document at a link that never expires, streamed from its bucket through the
+// server. It opens for anyone who has the id, with no session, key or token, until the owner unshares
+// it. Every id that opens nothing falls through to the one 404 in http/artifacts.ts, so none of them
+// says why.
 
 /** Kept by the browser, but checked again on every load. */
 const REVALIDATE = 'no-cache';
@@ -26,6 +29,17 @@ export interface ArtifactRouteDeps {
   db: DB;
   /** Every bucket's storage. */
   storage: StorageRegistry;
+}
+
+/**
+ * The address a document's page is at while it is shared.
+ *
+ * @param documentId - The document.
+ * @param appOrigin - Where the caller reached the app, which serves the pages when there is no `ARTIFACT_ORIGIN`.
+ * @returns `<origin>/a/<id>`, the same each time the document is shared.
+ */
+export function artifactUrl(documentId: string, appOrigin: string): string {
+  return `${configuredArtifactOrigin() ?? appOrigin}${ARTIFACT_PREFIX}/${documentId}`;
 }
 
 /**
@@ -73,7 +87,7 @@ export function createArtifactRouter({ db, storage }: ArtifactRouteDeps): Router
 
   // Express answers HEAD with the GET route too.
   routes.get('/:id', async (req, res, next) => {
-    const document = await findReadyDocument(db, req.params.id);
+    const document = await findSharedDocument(db, req.params.id);
     if (document === null) {
       next();
       return;

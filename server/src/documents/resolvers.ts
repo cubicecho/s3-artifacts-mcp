@@ -1,13 +1,14 @@
-import { documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { resolveSelection } from '@vantreeseba/drizzle-graphql';
 import { and, eq } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
 import type { Context } from '../core/context.ts';
-import { ErrorCode, errorMessage, withCode } from '../core/errors.ts';
+import { conflict, ErrorCode, errorMessage, withCode } from '../core/errors.ts';
 import { parseOrThrow } from '../core/validation.ts';
 import { typeNames } from '../graphql/naming.ts';
 import { parentIdOf } from '../graphql/parent-id.ts';
 import { describeStorageError } from '../storage/storage.ts';
+import { artifactUrl } from './artifact.ts';
 import { bucketStorageFor } from './bucket-storage.ts';
 import { contentPath, signedContentUrl } from './content-url.ts';
 import { createPendingDocument, type DocumentUploadInput, titleSchema } from './create.ts';
@@ -17,9 +18,9 @@ import { ownDocument } from './rows.ts';
 import { scanBucket } from './scan.ts';
 import { DOCUMENTS_SDL } from './sdl.ts';
 
-// The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting, and
-// re-keying to revoke its share links (rekey.ts). Reads are the generated
-// `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through the
+// The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting,
+// sharing at an artifact page (artifact.ts), and re-keying to revoke share links (rekey.ts). Reads are the
+// generated `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through the
 // content routes (upload.ts, download.ts), never through GraphQL.
 
 /** The table's key in the Drizzle schema, which `resolveSelection` names it by. */
@@ -51,7 +52,8 @@ function selectDocument(ctx: Context, info: GraphQLResolveInfo, id: string): Pro
 }
 
 /**
- * Adds the document mutations, `DocumentUpload`, `BucketScan` and `Document.contentUrl` to the schema.
+ * Adds the document mutations, `DocumentUpload`, `BucketScan`, `Document.contentUrl` and `Document.artifactUrl` to the
+ * schema.
  *
  * @param schema - The schema so far, which must already have a Mutation type and the generated `Document`.
  * @returns The extended schema.
@@ -70,6 +72,12 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     // Read again rather than trusting the parent: the selection may not include the object key.
     const row = await ownDocument(context, parentIdOf(parent, 'Document.contentUrl'));
     return signedContentUrl(context.secrets, row, args.download ?? false);
+  };
+
+  documentFields.artifactUrl.resolve = async (parent: { id?: unknown }, _args: unknown, context: Context) => {
+    // Read again rather than trusting the parent: the selection may not include `shared`.
+    const row = await ownDocument(context, parentIdOf(parent, 'Document.artifactUrl'));
+    return row.shared ? artifactUrl(row.id, context.origin) : null;
   };
 
   uploadFields.document.resolve = (
@@ -99,6 +107,24 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     await context.db
       .update(documents)
       .set({ title })
+      .where(and(eq(documents.id, row.id), eq(documents.userId, row.userId)));
+    return selectDocument(context, info, row.id);
+  };
+
+  mutations.setDocumentShared.resolve = async (
+    _parent: unknown,
+    args: { id: string; shared: boolean },
+    context: Context,
+    info: GraphQLResolveInfo,
+  ) => {
+    const row = await ownDocument(context, args.id);
+    const isSharedTooEarly = args.shared && row.status !== DocumentStatus.Ready;
+    if (isSharedTooEarly) {
+      throw conflict('The upload has not finished, so there is nothing to share yet.');
+    }
+    await context.db
+      .update(documents)
+      .set({ shared: args.shared })
       .where(and(eq(documents.id, row.id), eq(documents.userId, row.userId)));
     return selectDocument(context, info, row.id);
   };

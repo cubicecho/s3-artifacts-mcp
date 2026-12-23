@@ -1,7 +1,7 @@
 import { APP_SETTINGS_DEFAULTS } from '@cubicecho/s3-artifacts-mcp-db/defaults';
 import { appSettings, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOCUMENT_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import { DEFAULT_CONTENT_TYPE } from '../../documents/create.ts';
@@ -29,6 +29,9 @@ const CREATE = `
   }
 `;
 const RENAME = `mutation ($id: UUID!, $title: String!) { renameDocument(id: $id, title: $title) { id title filename objectKey } }`;
+const SET_SHARED =
+  'mutation ($id: UUID!, $shared: Boolean!) { setDocumentShared(id: $id, shared: $shared) { id shared artifactUrl } }';
+const SHARING = 'query ($id: UUID!) { document(where: { id: { eq: $id } }) { id shared artifactUrl } }';
 const DELETE = 'mutation ($id: UUID!) { deleteDocument(id: $id) }';
 const CONTENT_URL =
   'query ($id: UUID!) { document(where: { id: { eq: $id } }) { contentUrl inline: contentUrl(download: false) download: contentUrl(download: true) } }';
@@ -215,6 +218,72 @@ describe('document resolvers', () => {
       expect((await other().expectError(RENAME, { id: document.id, title: 'Mine' })).code).toBe(ErrorCode.NotFound);
       const [row] = await db.select().from(documents).where(eq(documents.id, document.id));
       expect(row.title).toBe('Quarterly report');
+    });
+  });
+
+  describe('setDocumentShared', () => {
+    const APP_ORIGIN = 'http://docs.example.com:3005';
+    const sharer = () => createClient(db, owner, { ...options(), origin: APP_ORIGIN });
+
+    /** Makes a document whose bytes have arrived. */
+    async function ready(): Promise<string> {
+      const { document } = await start();
+      await db.update(documents).set({ status: DocumentStatus.Ready }).where(eq(documents.id, document.id));
+      return document.id;
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('finds a new document not shared, with no artifact URL', async () => {
+      const id = await ready();
+      expect((await sharer().expectOk(SHARING, { id })).document).toEqual({ id, shared: false, artifactUrl: null });
+    });
+
+    it('shares a document at the address the app was reached at', async () => {
+      vi.stubEnv('ARTIFACT_ORIGIN', undefined);
+      const id = await ready();
+      const shared = { id, shared: true, artifactUrl: `${APP_ORIGIN}/a/${id}` };
+      expect((await sharer().expectOk(SET_SHARED, { id, shared: true })).setDocumentShared).toEqual(shared);
+      expect((await sharer().expectOk(SHARING, { id })).document).toEqual(shared);
+    });
+
+    it('shares it on the content host when there is one', async () => {
+      vi.stubEnv('ARTIFACT_ORIGIN', 'https://pages.example.com/');
+      const id = await ready();
+      const { setDocumentShared } = await sharer().expectOk(SET_SHARED, { id, shared: true });
+      expect(setDocumentShared.artifactUrl).toBe(`https://pages.example.com/a/${id}`);
+    });
+
+    it('refuses to share a document still uploading', async () => {
+      const { document } = await start();
+      const { code } = await sharer().expectError(SET_SHARED, { id: document.id, shared: true });
+      expect(code).toBe(ErrorCode.Conflict);
+      expect((await sharer().expectOk(SHARING, { id: document.id })).document.shared).toBe(false);
+    });
+
+    it('unshares a document that is shared before its bytes arrive', async () => {
+      const { document } = await start();
+      await db.update(documents).set({ shared: true }).where(eq(documents.id, document.id));
+      const { setDocumentShared } = await sharer().expectOk(SET_SHARED, { id: document.id, shared: false });
+      expect(setDocumentShared).toEqual({ id: document.id, shared: false, artifactUrl: null });
+    });
+
+    it.each([true, false])(
+      'answers NOT_FOUND for someone else’s document, and leaves it alone (%s)',
+      async (shared) => {
+        const id = await ready();
+        await db.update(documents).set({ shared: !shared }).where(eq(documents.id, id));
+        expect((await other().expectError(SET_SHARED, { id, shared })).code).toBe(ErrorCode.NotFound);
+        expect((await sharer().expectOk(SHARING, { id })).document.shared).toBe(!shared);
+      },
+    );
+
+    it('refuses the unauthenticated', async () => {
+      const id = await ready();
+      const anyone = createClient(db, null, options());
+      expect((await anyone.expectError(SET_SHARED, { id, shared: true })).code).toBe(ErrorCode.Unauthenticated);
     });
   });
 

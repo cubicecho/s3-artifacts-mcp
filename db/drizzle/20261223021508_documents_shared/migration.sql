@@ -1,0 +1,1 @@
+ALTER TABLE "documents" ADD COLUMN "shared" boolean DEFAULT false NOT NULL;

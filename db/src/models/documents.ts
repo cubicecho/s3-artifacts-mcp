@@ -1,5 +1,5 @@
 import { id } from '@cubicecho/server-kit/columns';
-import { bigint, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { buckets } from './buckets.ts';
 import { users } from './users.ts';
 
@@ -44,6 +44,8 @@ export const documents = pgTable(
     // Hex. Null until the upload has finished, and for a scanned file, whose bytes the server never read.
     sha256: text('sha256'),
     status: documentStatus('status').notNull().default(DocumentStatus.PendingUpload),
+    // Whether anyone who can reach the server opens it at `/a/<id>`, with no sign-in.
+    shared: boolean('shared').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
