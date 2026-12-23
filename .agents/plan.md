@@ -54,6 +54,7 @@ anyone can sign in (see "Environment").
 | D10 | **Bucket secrets and share URLs are encrypted at rest** (AES-256-GCM, key derived from `BETTER_AUTH_SECRET` by HKDF). They are never returned by the API in full. | Engrafo stores its vision key in plaintext; this does not. |
 | D11 | **The tree is buckets and their items; there are no folders.** The sidebar keeps Engrafo's tree, with each bucket as a top-level node and its documents (keys) flat beneath it. Every bucket starts collapsed. Objects sit at the bucket's top level, and a dropped folder uploads flat. Tags are the only way to organise. | Tags live in Postgres, not as S3 object tags. |
 | D12 | **The owner chooses each share link's expiry** (user decision, step 4): presets of 1 hour, 1 day, 3 days and 7 days, or any whole number of hours or days between, shown as the moment the link stops working before it is made. The default comes from Settings → General, which uses the same picker. The UI says 7 days is the most S3 allows. | `SHARE_LINK_DEFAULTS.min/maxExpiryHours` (1, 168) bound it on the server; the app reads them from `appSettingsLimits`. |
+| D13 | **Artifact pages are served from one content host, separate from the app's** (`ARTIFACT_ORIGIN`; decision D-A in the artifact issues). `/a/*` answers only there, and nothing else does. | A page is HTML an agent wrote; on the app's origin its script could read the owner's session. Unset, both share the app's origin, for local development, and the server warns at start. |
 
 ## Out of scope for v1
 
@@ -145,6 +146,7 @@ network rather than the app:
 | `DATABASE_URL` | Settings live in the database. |
 | `BETTER_AUTH_SECRET` | Signs sessions and derives the encryption key. Rotating it makes stored bucket secrets and share URLs unreadable; the UI then marks each bucket "re-enter secret". |
 | `APP_URL` (optional) | Magic-link and OIDC redirect URLs. |
+| `ARTIFACT_ORIGIN` (optional) | Network fact: the content host, where artifact pages are served and the app is not (D13). |
 | `PORT` (optional) | Listening port. |
 | `TRUST_PROXY` (optional) | Network fact, needed by the sign-in throttle before anyone is signed in. |
 | `SETUP_CODE`, `OPEN_SETUP` (optional) | Who may set up an instance that has no owner to ask. |
