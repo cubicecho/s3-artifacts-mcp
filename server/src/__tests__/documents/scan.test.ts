@@ -1,4 +1,4 @@
-import { DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { DocumentStatus, documents, documentVersions } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Context } from '../../core/context.ts';
@@ -14,6 +14,7 @@ import {
   createTestDb,
   createTestSecrets,
   createUser,
+  expectLiveVersionCopied,
   insertBucket,
   resetTestDb,
   type TestDb,
@@ -112,6 +113,16 @@ describe('scanBucket', () => {
     ]);
   });
 
+  it('gives each file a live version 1 of its own', async () => {
+    put('a.txt', 'reports/b.pdf');
+    await client().expectOk(SCAN, { id: bucketId });
+    const rows = await db.select().from(documents);
+    expect(rows).toHaveLength(2);
+    for (const { id, createdAt } of rows) {
+      expect(await expectLiveVersionCopied(db, id)).toMatchObject([{ number: 1, createdBy: 'owner', createdAt }]);
+    }
+  });
+
   it('adds only what is new when run again, and leaves the objects as they were', async () => {
     put('a.txt', 'b.txt');
     await client().expectOk(SCAN, { id: bucketId });
@@ -192,6 +203,7 @@ describe('scanBucket', () => {
     ]);
     const imported = results.reduce((sum, { scanBucket: result }) => sum + result.imported, 0);
     expect(imported).toBe(3);
+    expect(await db.select().from(documentVersions)).toHaveLength(3);
     expect(await listed()).toHaveLength(3);
   });
 

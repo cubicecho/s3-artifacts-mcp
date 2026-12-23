@@ -77,7 +77,7 @@ stateDiagram-v2
 ```
 
 Only `ready` documents are listed, shared or moved. Becoming ready is
-`server/src/documents/rows.ts::markReady`, guarded on `pending_upload`; restarting the
+`server/src/documents/versions.ts::markReady`, guarded on `pending_upload`; restarting the
 sweep clock is `server/src/documents/rows.ts::claimPending`; the sweep is
 `server/src/documents/sweep.ts::sweepPendingUploads`.
 
@@ -128,7 +128,7 @@ expiry; used by agents until it expires or is revoked (`revokeApiKey`), both in
 |---|---|
 | While the instance has an owner, the system shall refuse to create any other user. | `server/src/auth/owner.ts::refuseSecondUser`, from `databaseHooks.user.create.before` in `server/src/auth/better-auth.ts::createAuth` |
 | The system shall scope every generated read to the caller's own rows. | `server/src/graphql/tenancy.ts::scope`, held to every table by `server/src/__tests__/graphql/tenancy.test.ts` |
-| A document shall become `ready` only when its stored bytes are exactly its declared size. | `server/src/documents/upload.ts::createUploadHandler`, `server/src/mcp/uploads.ts::completeUpload`, then `server/src/documents/rows.ts::markReady` |
+| A document shall become `ready` only when its stored bytes are exactly its declared size. | `server/src/documents/upload.ts::createUploadHandler`, `server/src/mcp/uploads.ts::completeUpload`, then `server/src/documents/versions.ts::markReady` |
 | No two documents shall name the same object in one bucket. | `uq_documents_bucket_object_key` in `db/src/models/documents.ts` |
 | The system shall refuse to delete a live version by itself. | The `live_version_id` foreign key in `db/src/models/documents.ts` |
 | No document shall have two versions with the same number. | `uq_document_versions_document_id_number` in `db/src/models/document-versions.ts` |

@@ -1,7 +1,7 @@
 import { DOCUMENT_DEFAULTS } from '../core/defaults.ts';
 
-// Where a document's bytes live in its bucket: `<objectId>-<safe filename>`, at the top level.
-// The uuid keeps keys unique without a lookup, and the filename still tells anyone browsing the
+// Where a version's bytes live in its document's bucket: `<objectId>-v<number>-<safe filename>`, at the top level.
+// The uuid keeps keys unique without a lookup, and the number and filename still tell anyone browsing the
 // bucket what the object is (D11).
 
 /** Anything outside the characters every S3-compatible service and every shell take without quoting. */
@@ -14,8 +14,10 @@ const EDGE_PUNCTUATION = /^[-.]+|[-.]+$/g;
 const EXTENSION = /\.[A-Za-z0-9]{1,16}$/;
 /** What the name part becomes when nothing safe is left of the filename. */
 const FALLBACK_NAME = 'file';
-/** Joins the object id to the name. */
+/** Joins the parts of a key. */
 const SEPARATOR = '-';
+/** What a version's number follows. */
+const VERSION_PREFIX = 'v';
 
 /**
  * Makes a filename safe for an object key: ASCII letters, digits, `.`, `_` and `-` only, no `/`,
@@ -37,12 +39,13 @@ export function safeKeyName(filename: string, maxLength: number = DOCUMENT_DEFAU
 }
 
 /**
- * The key a document's bytes are stored at.
+ * The key a version's bytes are stored at.
  *
- * @param objectId - A random uuid: the document's id when it is first uploaded.
+ * @param objectId - A uuid no other key has: the document's id for its first upload, a fresh one otherwise.
+ * @param version - The version's number.
  * @param filename - The name the file was uploaded as.
- * @returns `<objectId>-<safe filename>`.
+ * @returns `<objectId>-v<version>-<safe filename>`.
  */
-export function objectKeyFor(objectId: string, filename: string): string {
-  return `${objectId}${SEPARATOR}${safeKeyName(filename)}`;
+export function objectKeyFor(objectId: string, version: number, filename: string): string {
+  return [objectId, `${VERSION_PREFIX}${version}`, safeKeyName(filename)].join(SEPARATOR);
 }

@@ -11,7 +11,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { SHARE_LINK_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus, MS_PER_SECOND, SECONDS_PER_HOUR } from '../../core/wire.ts';
-import { objectKeyFor } from '../../documents/keys.ts';
 import { expiryHoursSchema } from '../../share-links/expiry.ts';
 import { ShareLinkState, shareLinkState } from '../../share-links/state.ts';
 import { createStorageRegistry, type StorageRegistry } from '../../storage/registry.ts';
@@ -23,6 +22,7 @@ import {
   createTestSecrets,
   createUser,
   insertBucket,
+  insertDocument,
   resetTestDb,
   type TestDb,
 } from '../helpers.ts';
@@ -76,7 +76,7 @@ describe('share links', () => {
     backend = createMemoryBackend();
     bucket = backend.bucket('artifacts');
     storage = createStorageRegistry({ db, secrets, factory: backend.factory });
-    document = await insertDocument();
+    document = await storeDocument();
   });
 
   afterEach(() => {
@@ -93,24 +93,15 @@ describe('share links', () => {
    * @param overrides - Columns to change.
    * @returns The row.
    */
-  async function insertDocument(overrides: Partial<Document> = {}): Promise<Document> {
-    const id = crypto.randomUUID();
-    const filename = overrides.filename ?? 'Quarterly report.pdf';
-    const [row] = await db
-      .insert(documents)
-      .values({
-        id,
-        userId: owner,
-        bucketId,
-        title: 'Quarterly report',
-        filename,
-        objectKey: objectKeyFor(id, filename),
-        contentType: 'application/pdf',
-        size: BODY.length,
-        status: DocumentStatus.Ready,
-        ...overrides,
-      })
-      .returning();
+  async function storeDocument(overrides: Partial<Document> = {}): Promise<Document> {
+    const row = await insertDocument(db, {
+      userId: owner,
+      bucketId,
+      filename: 'Quarterly report.pdf',
+      contentType: 'application/pdf',
+      size: BODY.length,
+      ...overrides,
+    });
     bucket.objects.set(row.objectKey, { body: BODY, contentType: 'binary/octet-stream' });
     return row;
   }
@@ -218,7 +209,7 @@ describe('share links', () => {
     });
 
     it('refuses a document still uploading', async () => {
-      const pending = await insertDocument({ status: DocumentStatus.PendingUpload });
+      const pending = await storeDocument({ status: DocumentStatus.PendingUpload });
       const { code } = await client().expectError(CREATE, { documentId: pending.id });
       expect(code).toBe(ErrorCode.Conflict);
     });
@@ -308,7 +299,7 @@ describe('share links', () => {
       const { rekeyDocument } = await client().expectOk(REKEY, { id: document.id });
 
       expect(rekeyDocument.objectKey).not.toBe(document.objectKey);
-      expect(rekeyDocument.objectKey).toMatch(/^[0-9a-f-]{36}-Quarterly-report\.pdf$/);
+      expect(rekeyDocument.objectKey).toMatch(/^[0-9a-f-]{36}-v1-Quarterly-report\.pdf$/);
       expect(bucket.objects.has(document.objectKey)).toBe(false);
       expect(bucket.objects.get(rekeyDocument.objectKey)?.body.equals(BODY)).toBe(true);
       for (const link of [first, second]) {
@@ -323,9 +314,9 @@ describe('share links', () => {
     });
 
     it('moves a scanned file from the owner’s key to one the app makes', async () => {
-      const scanned = await insertDocument({ objectKey: 'reports/2026/q3.pdf', filename: 'q3.pdf', sha256: null });
+      const scanned = await storeDocument({ objectKey: 'reports/2026/q3.pdf', filename: 'q3.pdf', sha256: null });
       const { rekeyDocument } = await client().expectOk(REKEY, { id: scanned.id });
-      expect(rekeyDocument.objectKey).toMatch(/^[0-9a-f-]{36}-q3\.pdf$/);
+      expect(rekeyDocument.objectKey).toMatch(/^[0-9a-f-]{36}-v1-q3\.pdf$/);
       expect(bucket.objects.has('reports/2026/q3.pdf')).toBe(false);
     });
 
@@ -352,7 +343,7 @@ describe('share links', () => {
     });
 
     it('refuses a document still uploading', async () => {
-      const pending = await insertDocument({ status: DocumentStatus.PendingUpload });
+      const pending = await storeDocument({ status: DocumentStatus.PendingUpload });
       expect((await client().expectError(REKEY, { id: pending.id })).code).toBe(ErrorCode.Conflict);
     });
 

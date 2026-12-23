@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
-import { DocumentStatus, documentMoves, documents, documentTags, tags } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { documentMoves, documents, documentTags, tags } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { UPLOAD_DEFAULTS } from '../../core/defaults.ts';
@@ -17,6 +17,7 @@ import {
   createTestSecrets,
   createUser,
   insertBucket,
+  insertDocument,
   type TestDb,
 } from '../helpers.ts';
 
@@ -69,11 +70,11 @@ describe.skipIf(isConfigured === false)('moving a document between two real buck
 
       const body = randomBytes(UPLOAD_DEFAULTS.partSizeBytes * 2 + 1);
       const id = crypto.randomUUID();
-      const oldKey = objectKeyFor(id, 'move.bin');
+      const oldKey = objectKeyFor(id, 1, 'move.bin');
       made.add(oldKey);
       const contentType = 'application/octet-stream';
       await from.uploadStream(oldKey, Readable.from([body]), { contentType, size: body.length });
-      await db.insert(documents).values({
+      await insertDocument(db, {
         id,
         userId: owner,
         bucketId: fromId,
@@ -82,7 +83,6 @@ describe.skipIf(isConfigured === false)('moving a document between two real buck
         objectKey: oldKey,
         contentType,
         size: body.length,
-        status: DocumentStatus.Ready,
       });
       const [tag] = await db.insert(tags).values({ userId: owner, name: 'kept', color: '#22c55e' }).returning();
       await db.insert(documentTags).values({ userId: owner, documentId: id, tagId: tag.id });

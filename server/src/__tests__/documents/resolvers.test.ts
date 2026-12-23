@@ -87,12 +87,30 @@ describe('document resolvers', () => {
         bucketId,
         title: 'Quarterly report',
         filename: 'Quarterly report.pdf',
-        objectKey: `${document.id}-Quarterly-report.pdf`,
+        objectKey: `${document.id}-v1-Quarterly-report.pdf`,
         contentType: 'application/pdf',
         size: 1234,
         sha256: null,
         status: DocumentStatus.PendingUpload,
         bucket: { id: bucketId, name: 'Artifacts' },
+      });
+    });
+
+    it('makes the document with a version 1 of the same key, and none live yet', async () => {
+      const { document } = await start();
+      const { document: read } = await client().expectOk(
+        `query ($id: UUID!) {
+          document(where: { id: { eq: $id } }) {
+            liveVersion { id }
+            versions { number objectKey size sha256 contentType label createdBy }
+          }
+        }`,
+        { id: document.id },
+      );
+      const { objectKey, size, sha256, contentType } = document;
+      expect(read).toEqual({
+        liveVersion: null,
+        versions: [{ number: 1, objectKey, size, sha256, contentType, label: null, createdBy: 'owner' }],
       });
     });
 

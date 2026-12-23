@@ -327,7 +327,7 @@ client gone) aborts the multipart upload and deletes the object and the row.
 The sweeper (`documents/sweep.ts`, started only in `index.ts`) drops pending
 rows idle past `UPLOAD_DEFAULTS.pendingTtlMinutes`, and any object at their
 key, which is also how an MCP `create_upload` that never completes is cleaned
-up. Making a row ready is `markReady` and restarting its sweep clock is
+up. Making a row ready is `markReady` (`documents/versions.ts`) and restarting its sweep clock is
 `claimPending` (`documents/rows.ts`), for the PUT route and MCP alike. Lists show `ready` only.
 Object keys are `<uuid>-<ascii filename>` at the bucket's top level. The size
 limit is the owner's `app_settings.max_upload_bytes`, read by both

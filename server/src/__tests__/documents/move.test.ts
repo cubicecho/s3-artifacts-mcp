@@ -20,6 +20,7 @@ import {
   createTestSecrets,
   createUser,
   insertBucket,
+  insertDocument,
   resetTestDb,
   type TestDb,
 } from '../helpers.ts';
@@ -76,29 +77,25 @@ describe('moving a document', () => {
     target = backend.bucket('target');
     sourceId = await insertBucket(db, secrets, owner, { name: 'Source', bucket: 'source' });
     targetId = await insertBucket(db, secrets, owner, { name: 'Target', bucket: 'target' });
-    documentId = await insertDocument();
+    documentId = await storeDocument();
   });
 
   const client = (userId = owner) => createClient(db, userId, { secrets, backend, storage, mover });
 
-  async function insertDocument(overrides: Partial<NewDocument> = {}): Promise<string> {
+  async function storeDocument(overrides: Partial<NewDocument> = {}): Promise<string> {
     source.objects.set(OLD_KEY, { body: BODY, contentType: 'application/pdf' });
-    const [row] = await db
-      .insert(documents)
-      .values({
-        userId: owner,
-        bucketId: sourceId,
-        title: 'Report',
-        filename: 'report.pdf',
-        objectKey: OLD_KEY,
-        contentType: 'application/pdf',
-        size: BODY.length,
-        sha256: SHA256,
-        status: DocumentStatus.Ready,
-        ...overrides,
-      })
-      .returning({ id: documents.id });
-    return row.id;
+    const { id } = await insertDocument(db, {
+      userId: owner,
+      bucketId: sourceId,
+      title: 'Report',
+      filename: 'report.pdf',
+      objectKey: OLD_KEY,
+      contentType: 'application/pdf',
+      size: BODY.length,
+      sha256: SHA256,
+      ...overrides,
+    });
+    return id;
   }
 
   const startMove = () => client().expectOk(MOVE, { id: documentId, bucketId: targetId });
@@ -169,7 +166,7 @@ describe('moving a document', () => {
 
     const moved = await readDocument();
     expect(moved).toMatchObject({ bucketId: targetId, title: 'Report', sha256: SHA256, status: DocumentStatus.Ready });
-    expect(moved.objectKey).toMatch(/-report\.pdf$/);
+    expect(moved.objectKey).toMatch(/^[0-9a-f-]{36}-v1-report\.pdf$/);
     expect(target.objects.get(moved.objectKey)).toEqual({ body: BODY, contentType: 'application/pdf' });
     expect([...source.objects.keys()]).toEqual([]);
     expect(await readMoves()).toEqual([]);
@@ -441,7 +438,7 @@ describe('moving a document', () => {
     await startMove();
     await held.reached;
     source.objects.set('second', { body: BODY, contentType: 'text/plain' });
-    const second = await insertDocument({ objectKey: 'second' });
+    const second = await storeDocument({ objectKey: 'second' });
     await client().expectOk(MOVE, { id: second, bucketId: targetId });
     expect(target.inFlight.size).toBe(1);
     held.release();

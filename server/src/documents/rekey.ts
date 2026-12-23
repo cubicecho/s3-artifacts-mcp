@@ -7,6 +7,7 @@ import { describeStorageError, type Storage } from '../storage/storage.ts';
 import { bucketStorageFor } from './bucket-storage.ts';
 import { objectKeyFor } from './keys.ts';
 import { ownDocument } from './rows.ts';
+import { FIRST_VERSION } from './versions.ts';
 
 // "Revoke all links" (D5): a share link is a signature over the object's key, which the bucket checks and this
 // database cannot take back, so the only way to stop every link at once is to move the object. The order is copy,
@@ -54,7 +55,7 @@ export async function rekeyDocument(ctx: Context, id: string): Promise<Document>
   const storage = await bucketStorageFor(ctx, document.bucketId);
   const oldKey = document.objectKey;
   // A scanned file's key is wherever the owner put it; the new one is the app's own, at the bucket's top level.
-  const newKey = objectKeyFor(randomUUID(), document.filename);
+  const newKey = objectKeyFor(randomUUID(), FIRST_VERSION, document.filename);
 
   try {
     await storage.copy(oldKey, newKey);

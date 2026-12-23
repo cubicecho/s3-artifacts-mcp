@@ -13,6 +13,7 @@ import { bucketStorageFor } from './bucket-storage.ts';
 import { reachableBucket } from './create.ts';
 import { objectKeyFor } from './keys.ts';
 import { ownDocument } from './rows.ts';
+import { FIRST_VERSION } from './versions.ts';
 
 // Asking for a document to be moved to another bucket. The work is the mover's (mover.ts), after the answer.
 
@@ -49,7 +50,7 @@ export async function moveDocument(ctx: Context, id: string, bucketId: string): 
     toBucketId: target.id,
     fromKey: document.objectKey,
     // A key of its own, so every share link made for the old one reads as revoked.
-    toKey: objectKeyFor(randomUUID(), document.filename),
+    toKey: objectKeyFor(randomUUID(), FIRST_VERSION, document.filename),
     state: DocumentMoveState.Copying,
     bytesCopied: 0,
     error: null,

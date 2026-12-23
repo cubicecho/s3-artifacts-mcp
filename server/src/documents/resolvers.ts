@@ -1,4 +1,4 @@
-import { documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { DocumentVersionCreator, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { resolveSelection } from '@vantreeseba/drizzle-graphql';
 import { and, eq } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
@@ -84,7 +84,7 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     args: DocumentUploadInput,
     context: Context,
   ): Promise<DocumentUploadResult> => {
-    const row = await createPendingDocument(context, args);
+    const row = await createPendingDocument(context, args, DocumentVersionCreator.Owner);
     return { documentId: row.id, uploadPath: contentPath(row.id) };
   };
 
