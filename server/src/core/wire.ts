@@ -26,6 +26,7 @@ export const HttpStatus = {
   Ok: 200,
   PartialContent: 206,
   Found: 302,
+  NotModified: 304,
   BadRequest: 400,
   Unauthorized: 401,
   Forbidden: 403,

@@ -247,6 +247,24 @@ healthcheck keep working. Rules that are easy to break:
 - **The host is `req.host`**, so a forwarded one counts only from a hop
   `TRUST_PROXY` allows. Compare it with `isHostOf`, which preflight uses too.
 
+**`GET /a/:id` is a document's permanent link, open to anyone who has the id**
+(`documents/artifact.ts`). It streams with the content route's sender
+(`createDocumentSender`), which leaves access to its caller. Presigned share links
+stay, as links to the raw file. Rules that are easy to break:
+
+- **Every id that opens nothing calls `next()`**, so an unknown or malformed id, a
+  pending upload and a file gone from its bucket get the one 404 in
+  `http/artifacts.ts`. Don't answer a 404 of its own there. A bucket that fails is a
+  502 that doesn't say why.
+- **The `ETag` is the quoted sha256**, and a matching `If-None-Match` is a 304 without
+  reading the bucket. A scanned file has no sha256, so it has no `ETag` and never a
+  304. Don't use `req.fresh`: it ignores `If-None-Match` beside
+  `Cache-Control: no-cache`, which `fetch` sends with it.
+- **`Cache-Control: no-cache` on every 200, 206 and 304**, so a change shows on the
+  next load.
+- **An `If-Range` that isn't the `ETag` drops the `Range`**, so a resumed download
+  never joins two versions.
+
 **Boot waits, shutdown drains.** `prepareDatabase` runs before `migrate`: it waits for
 Postgres, creates a missing database, and refuses a server older than 18 with nothing changed.
 `stopOnSignals` stops accepting, drains, then closes the database. `/healthz`
