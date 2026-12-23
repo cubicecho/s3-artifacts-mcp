@@ -31,8 +31,7 @@ export interface ArtifactRouteDeps {
 /**
  * Says whether the reader's copy, named by `If-None-Match`, is the current one (RFC 9110, section 13.1.2).
  *
- * @param req - The request. Its `Cache-Control` is for caches, and `fetch` sends `no-cache` beside every
- *   `If-None-Match`, where Express's `req.fresh` never answers yes.
+ * @param req - The request. Its `Cache-Control` is ignored: `fetch` sends `no-cache` beside every `If-None-Match`.
  * @param etag - The document's `ETag`.
  * @returns Whether a 304 answers the request.
  */
@@ -92,7 +91,8 @@ export function createArtifactRouter({ db, storage }: ArtifactRouteDeps): Router
     try {
       await send(req, res, { document, headers, range: rangeFor(req, etag) });
     } catch (error) {
-      if (error instanceof RouteError === false) {
+      const isUnexpected = !(error instanceof RouteError);
+      if (isUnexpected) {
         throw error;
       }
       const isMissing = error.status === HttpStatus.NotFound;

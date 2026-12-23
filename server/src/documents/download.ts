@@ -70,6 +70,13 @@ export interface DocumentAnswer {
   range: string | undefined;
 }
 
+/**
+ * Answers a GET or HEAD with a document's bytes, or 416 when the range starts past the end. It throws a RouteError,
+ * with nothing sent yet, when the bytes cannot be opened: NOT_FOUND when the object is gone from the bucket,
+ * otherwise the bucket's failure.
+ */
+export type DocumentSender = (req: Request, res: Response, answer: DocumentAnswer) => Promise<void>;
+
 /** What the download route is built from. */
 export interface DownloadRouteDeps {
   db: DB;
@@ -161,11 +168,9 @@ function writeHeaders(res: Response, status: number, headers: Record<string, str
  * them: its caller has.
  *
  * @param registry - Every bucket's storage.
- * @returns A function that sends the file, or the part asked for, and answers 416 itself. It throws a RouteError,
- *   with nothing sent yet, when the bytes cannot be opened: NOT_FOUND when the object is gone from the bucket,
- *   otherwise the bucket's failure.
+ * @returns The sender.
  */
-export function createDocumentSender(registry: StorageRegistry) {
+export function createDocumentSender(registry: StorageRegistry): DocumentSender {
   /**
    * Opens the object, or the part of it asked for.
    *
@@ -188,7 +193,7 @@ export function createDocumentSender(registry: StorageRegistry) {
     }
   };
 
-  return async (req: Request, res: Response, answer: DocumentAnswer): Promise<void> => {
+  return async (req, res, answer) => {
     const { document, headers, range: rangeHeader } = answer;
     const { size } = document;
     const requested = parseRange(rangeHeader, size);
