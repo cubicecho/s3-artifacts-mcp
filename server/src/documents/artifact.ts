@@ -68,7 +68,14 @@ function rangeFor(req: Request, etag: string | null): string | undefined {
   return isSameVersion ? req.headers.range : undefined;
 }
 
-/** Passes on an id whose percent-encoding cannot be read as one that names nothing. */
+/**
+ * Passes on an id whose percent-encoding cannot be read as one that names nothing.
+ *
+ * @param error - What a route threw; anything but a `URIError` is passed on as it is.
+ * @param _req - Unused.
+ * @param _res - Unused.
+ * @param next - Moves on to the 404, or to the error handler.
+ */
 const passMalformedId: ErrorRequestHandler = (error, _req, _res, next) => {
   next(error instanceof URIError ? undefined : error);
 };
@@ -77,8 +84,10 @@ const passMalformedId: ErrorRequestHandler = (error, _req, _res, next) => {
  * Builds the routes under `/a`.
  *
  * @param deps - The database and the storage registry.
- * @returns The router, which sees the path without `/a`. It leaves an id that opens nothing unanswered, for the
- *   404 mounted after it.
+ * @returns The router, which sees the path without `/a`.
+ *
+ * @remarks
+ * It leaves an id that opens nothing unanswered, for the 404 mounted after it.
  */
 export function createArtifactRouter({ db, storage }: ArtifactRouteDeps): Router {
   const send = createDocumentSender(storage);
@@ -93,7 +102,8 @@ export function createArtifactRouter({ db, storage }: ArtifactRouteDeps): Router
     }
     // A scanned file has no checksum, so nothing names its version.
     const etag = document.sha256 === null ? null : `"${document.sha256}"`;
-    if (etag !== null && isReadersCopyCurrent(req, etag)) {
+    const isUnchanged = etag !== null && isReadersCopyCurrent(req, etag);
+    if (isUnchanged) {
       res.status(HttpStatus.NotModified).set({ etag, 'cache-control': REVALIDATE }).end();
       return;
     }
