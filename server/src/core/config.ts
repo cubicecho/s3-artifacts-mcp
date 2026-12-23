@@ -215,6 +215,7 @@ export function appUrl(): string {
  * the OIDC redirect URI has to be: the provider sends the browser back to exactly that address.
  */
 export function configuredAppUrl(): string | null {
+  // Same normalizing as configuredArtifactOrigin; share it when a third appears.
   const value = process.env.APP_URL?.trim().replace(/\/+$/, '');
   return value ? value : null;
 }
@@ -226,6 +227,7 @@ export function configuredAppUrl(): string | null {
  *   app's origin.
  */
 export function configuredArtifactOrigin(): string | null {
+  // Same normalizing as configuredAppUrl; share it when a third appears.
   const value = process.env.ARTIFACT_ORIGIN?.trim().replace(/\/+$/, '');
   return value ? value : null;
 }
