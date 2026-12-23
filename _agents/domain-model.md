@@ -24,9 +24,9 @@ flowchart LR
   owner -->|upload or scan| document
   document -->|tagged with| tag[Tag]
   document -->|createShareLink| link[Share link]
-  owner -->|shares| document
-  document -->|"shared, at its artifact page"| recipient
   link -->|opened from the bucket| recipient[Recipient]
+  document -->|served at /a/:id while shared| page[Artifact page]
+  page -->|opened from this server| reader[Reader]
 ```
 
 - **An agent hands over a file:** an API key reaches one bucket's MCP endpoint, an upload
@@ -36,8 +36,8 @@ flowchart LR
   tags, share links, API keys and app settings, all through the app.
 - **A recipient opens a share link** straight from the bucket. Nothing in this system is
   in the path.
-- **A recipient opens a shared document** at its artifact page, which the server streams
-  from the bucket.
+- **A reader opens an artifact page** at `/a/:id`. The server streams the document from its
+  bucket, for as long as the owner shares it.
 
 Dependencies point from the specific to the general: a share link knows its document, a
 document its bucket, and every row its owner. A bucket knows nothing of MCP keys; a key's
@@ -51,7 +51,8 @@ Who can change things, and through what.
 |---|---|---|---|
 | Owner | The one person who set the instance up | A session: `/graphql` and the content routes under `/api` | Everything they own: buckets, documents, tags, share links, API keys, app settings, OIDC providers |
 | Agent | An MCP client holding an `s3a_` API key | `/mcp/b/:slug` only, for buckets with MCP on and inside the key's bucket limit | In a writable bucket: documents it uploads, their tags, and share links. In a read-only one: nothing |
-| Recipient | Anyone holding a share link, or the address of a shared document | The bucket's public endpoint for a share link; `/a/:id` for a shared document | Nothing |
+| Recipient | Anyone holding a share link | The bucket's public endpoint, never this server | Nothing |
+| Reader | Anyone who can reach the server and has a shared document's address, with no session, key or token | `/a/:id` on this server, on the content host when there is one | Nothing |
 | Setup visitor | Whoever reaches an instance with no owner | The setup page, with the setup code (or within the open setup window) | Makes the owner, and may pair an OIDC provider |
 | Background work | The upload sweeper and the document mover, in the server process | Direct database and storage access | Only pending documents (sweeper) and documents with a move under way (mover) |
 
@@ -257,12 +258,12 @@ across every bucket. Owner: `db/src/models/tags.ts::tags`,
 
 ### Sharing
 
-#### Shared document (artifact page, artifact URL)
+#### Shared
 
-A document anyone who can reach the server opens at a permanent address, with no sign-in,
-until the owner unshares it. Sharing it again opens the same address. Owner: the `shared`
-column of `db/src/models/documents.ts::documents`,
-`server/src/documents/artifact.ts::artifactUrl`; GraphQL `Document.artifactUrl`.
+Whether a document opens at its artifact page. A document starts out not shared, and only
+the owner changes that. It has no expiry, and share links are separate from it. Owner: the
+`shared` column of `db/src/models/documents.ts::documents`, set by `setDocumentShared` in
+`server/src/documents/resolvers.ts`.
 
 #### Share link
 
@@ -284,6 +285,13 @@ S3 allows). Owner: `server/src/share-links/expiry.ts`.
 
 Whether a share link still opens. Revoked means its document has left the key it was made
 for. Owner: `server/src/share-links/state.ts::ShareLinkState`.
+
+#### Artifact page
+
+A shared document's permanent address, `/a/` and its id, which opens for anyone who can
+reach the server and never expires. It is closed while the document is not shared, and
+sharing again opens the same address. The server streams the file from its bucket. Owner:
+`server/src/documents/artifact.ts::createArtifactRouter`; GraphQL `Document.artifactUrl`.
 
 ### Agents
 
@@ -360,5 +368,5 @@ document is pending until its bytes arrive whole, then ready, tagged by name, an
 share link with a permission and an expiry, signed for the bucket's public endpoint. The
 agent hands the link to its user, a recipient, who opens it straight from the bucket. The
 link is active until it expires, or revoked once the owner re-keys or moves the document.
-The owner can also share a document itself, which then opens at its artifact page until it
-is unshared, and scan a bucket to make documents of the files already in it.
+The owner can also share a document, which then opens at its artifact page for any reader
+until it is unshared, and scan a bucket to make documents of the files already in it.

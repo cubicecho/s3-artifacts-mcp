@@ -29,7 +29,7 @@ const { S3AM_IT_ENDPOINT, S3AM_IT_BUCKET, S3AM_IT_ACCESS_KEY, S3AM_IT_SECRET_KEY
 const isConfigured = (S3AM_IT_ENDPOINT ?? '') !== '';
 const TIMEOUT_MS = 60_000;
 
-describe.skipIf(isConfigured === false)('GET /a/:id over a real bucket', () => {
+describe.skipIf(!isConfigured)('GET /a/:id over a real bucket', () => {
   const connection = {
     endpoint: S3AM_IT_ENDPOINT ?? null,
     publicEndpoint: null,

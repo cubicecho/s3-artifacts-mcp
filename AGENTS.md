@@ -248,11 +248,12 @@ healthcheck keep working. Rules that are easy to break:
   `TRUST_PROXY` allows. Compare it with `isHostOf`, which preflight uses too.
 
 **`GET /a/:id` is a shared document's permanent link, open with no sign-in**
-(`documents/artifact.ts`, [0026](_agents/decisions/0026-a-document-is-shared-or-not.md)).
-The owner shares and unshares with `setDocumentShared`, and `Document.artifactUrl` is
-the address, null while not shared. It streams with the content route's sender
-(`createDocumentSender`), which leaves access to its caller. Presigned share links
-stay, as links to the raw file. Rules that are easy to break:
+(`documents/artifact.ts`, [0025](_agents/decisions/0025-documents-have-a-permanent-link.md),
+[0026](_agents/decisions/0026-a-document-is-shared-or-not.md)). The owner shares and
+unshares with `setDocumentShared`, and `Document.artifactUrl` is the address, null while
+not shared. It streams with the content route's sender (`createDocumentSender`), which
+leaves access to its caller. Presigned share links stay, as links to the raw file. Rules
+that are easy to break:
 
 - **The route reads the row on every request, through `findSharedDocument`**, before
   it looks at `If-None-Match`. An unshared document is then a 404 from the next

@@ -8,8 +8,9 @@ trailing slash, so tools can follow it to the code.
 
 ## Running pieces
 
-One container serves the app, the API, the content routes and the MCP endpoints. Share
-links and MCP upload URLs go straight to the bucket's public endpoint, past the server.
+One container serves the app, the API, the content routes, the artifact pages and the MCP
+endpoints. Share links and MCP upload URLs go straight to the bucket's public endpoint,
+past the server.
 
 ```mermaid
 flowchart LR
@@ -19,6 +20,7 @@ flowchart LR
   server -->|S3 API on endpoint| bucket[(Buckets)]
   agent -->|presigned PUT on public endpoint| bucket
   recipient[Link recipient] -->|presigned GET on public endpoint| bucket
+  reader[Artifact page reader] -->|/a/:id| server
   server -->|SMTP, optional| mail[Mail server]
   server <-->|registration, sign-in| oidc[OIDC providers]
 ```
@@ -57,7 +59,7 @@ One phrase per folder: the concept it holds.
 | `server/src/api-keys/` | Minting and revoking API keys, and their bucket limit |
 | `server/src/buckets/` | Bucket input, presets, the connection test, the bucket resolvers |
 | `server/src/storage/` | The `Storage` interface, its S3 implementation, and the per-bucket registry |
-| `server/src/documents/` | The document lifecycle: create, upload and download streams, scan, re-key, move and mover, sweep, content URLs, the artifact page |
+| `server/src/documents/` | The document lifecycle: create, upload and download streams, scan, re-key, move and mover, sweep, content URLs, and the artifact page (`server/src/documents/artifact.ts`) |
 | `server/src/share-links/` | Signing share links, their expiry and their worked-out state |
 | `server/src/tags/` | Tag name rules (shared with MCP), tagging, the tag resolvers |
 | `server/src/app-settings/` | The owner's settings row: read, bounds, update |
@@ -95,7 +97,7 @@ and the vendored files it leaves alone).
 | `app/src/main.tsx` | The browser app |
 | `/graphql` | Every read and write the app makes (session) |
 | `/api/documents/:id/content` | A document's bytes: `PUT` streams in, `GET` streams out (`server/src/http/content.ts`) |
-| `/a/:id` | A shared document, with no sign-in, on `ARTIFACT_ORIGIN` when it is set (`server/src/documents/artifact.ts`, `server/src/http/artifacts.ts`) |
+| `/a/:id` | A shared document's artifact page, with no sign-in (`server/src/documents/artifact.ts`, mounted by `server/src/http/artifacts.ts`) |
 | `/api/auth/...` | The two legs of an OIDC sign-in (`server/src/http/sso.ts`) |
 | `/mcp/b/:slug` | One bucket's MCP endpoint (`server/src/mcp/endpoint.ts`) |
 | `/healthz` | `{ ok, version }`, 503 while Postgres is unreachable (`server/src/http/app.ts`, `server/src/http/health.ts`) |
