@@ -75,7 +75,7 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
   };
 
   documentFields.artifactUrl.resolve = async (parent: { id?: unknown }, _args: unknown, context: Context) => {
-    // Read again rather than trusting the parent: the selection may not include `shared`.
+    // The parent holds only the selected columns, which may not include `shared`.
     const row = await ownDocument(context, parentIdOf(parent, 'Document.artifactUrl'));
     return row.shared ? artifactUrl(row.id, context.origin) : null;
   };
