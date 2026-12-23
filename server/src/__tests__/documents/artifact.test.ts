@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { buckets, type Document, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus } from '../../core/wire.ts';
 import { SANDBOX_POLICY } from '../../documents/download.ts';
@@ -243,11 +243,19 @@ describe('GET /a/:id', () => {
       await expectUnreadable(await open(id));
     });
 
-    it("when the bucket's secret no longer opens", async () => {
-      const { id } = await page();
-      await db.update(buckets).set({ secretAccessKeyEnc: 'not sealed' }).where(eq(buckets.id, bucketId));
+    it("when the bucket's secret no longer opens, and logs which bucket", async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { id } = await page();
+        await db.update(buckets).set({ secretAccessKeyEnc: 'not sealed' }).where(eq(buckets.id, bucketId));
 
-      await expectUnreadable(await open(id));
+        await expectUnreadable(await open(id));
+        expect(logged).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining(`[documents] could not open bucket ${bucketId}: The stored secret`),
+        );
+      } finally {
+        logged.mockRestore();
+      }
     });
   });
 });

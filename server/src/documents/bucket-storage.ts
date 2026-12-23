@@ -23,10 +23,10 @@ export async function openBucketStorage(registry: StorageRegistry, bucketId: str
   try {
     return await registry.get(bucketId);
   } catch (error) {
+    console.error(`[documents] could not open bucket ${bucketId}: ${errorMessage(error)}`);
     if (error instanceof SecretUnreadableError) {
       throw new RouteError(HttpStatus.BadRequest, ErrorCode.BadUserInput, SECRET_UNREADABLE_MESSAGE);
     }
-    console.error(`[documents] could not open bucket ${bucketId}: ${errorMessage(error)}`);
     throw new RouteError(HttpStatus.BadGateway, ErrorCode.StorageError, 'The bucket cannot be reached.');
   }
 }
