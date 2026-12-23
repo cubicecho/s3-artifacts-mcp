@@ -1,9 +1,8 @@
-import { DocumentStatus, documents, documentTags, tags } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { documents, documentTags, tags } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { TAG_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
-import { objectKeyFor } from '../../documents/keys.ts';
 import { colorForName, ensureTagsNamed, parseTagNames } from '../../tags/names.ts';
 import {
   closeTestDb,
@@ -12,6 +11,7 @@ import {
   createTestSecrets,
   createUser,
   insertBucket,
+  insertDocument as insertReadyDocument,
   resetTestDb,
   type TestDb,
 } from '../helpers.ts';
@@ -67,18 +67,7 @@ describe('tags', () => {
    * @returns Its id.
    */
   async function insertDocument(title: string, userId = owner, bucket = bucketId): Promise<string> {
-    const id = crypto.randomUUID();
-    await db.insert(documents).values({
-      id,
-      userId,
-      bucketId: bucket,
-      title,
-      filename: `${title}.txt`,
-      objectKey: objectKeyFor(id, `${title}.txt`),
-      contentType: 'text/plain',
-      size: 5,
-      status: DocumentStatus.Ready,
-    });
+    const { id } = await insertReadyDocument(db, { userId, bucketId: bucket, title, filename: `${title}.txt` });
     return id;
   }
 

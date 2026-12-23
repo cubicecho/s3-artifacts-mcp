@@ -31,6 +31,6 @@ says, as links to the raw file. It is decision D-D in the artifact issues.
 
 * Good, because a link handed over once keeps opening.
 * Bad, because the page opens for anyone who has the address, so the owner decides which
-  documents have one open ([0026](0026-a-document-is-shared-or-not.md)).
+  documents have one open ([0027](0027-a-document-is-shared-or-not.md)).
 * Bad, because the traffic of anonymous readers passes through the server, and a page
   doesn't open while the server is down.

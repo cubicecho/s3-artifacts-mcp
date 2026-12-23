@@ -1,8 +1,10 @@
 import {
   DocumentMoveState,
   DocumentStatus,
+  DocumentVersionCreator,
   documentMoves,
   documents,
+  documentVersions,
   type NewDocument,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
@@ -14,9 +16,10 @@ import { SecretUnreadableError } from '../core/secrets.ts';
 import { describeStorageError, type ListedObject, type Storage } from '../storage/storage.ts';
 import { SECRET_UNREADABLE_MESSAGE } from './bucket-storage.ts';
 import { DEFAULT_CONTENT_TYPE, filenameSchema, reachableBucket, titleFromFilename } from './create.ts';
+import { insertDocuments } from './versions.ts';
 
 // Files already in a bucket, put there by something other than this app, becoming documents (D6).
-// A scan lists the bucket and adds a `ready` row for each object no document points at yet. It
+// A scan lists the bucket and adds a `ready` row for each object no document has a version at yet. It
 // never reads, moves or renames an object: the key stays where it is. The server never saw the
 // bytes, so there is no checksum, and the type is guessed from the extension.
 
@@ -146,7 +149,7 @@ function listingRefused(bucketId: string, error: unknown, imported: number): Err
  *   decrypts; STORAGE_ERROR when the bucket refuses to be listed. Files added before a refusal stay added.
  *
  * @remarks
- * Each page of the listing is checked against the bucket's documents and inserted on its own, so a scan holds
+ * Each page of the listing is checked against the bucket's versions and inserted on its own, so a scan holds
  * at most a page in memory. An insert that meets a key another scan just added skips it, through the unique
  * (bucket, key) index. Running a scan again is safe: it adds only what is new.
  */
@@ -174,14 +177,16 @@ export async function scanBucket(
     if (files.length === 0) {
       return true;
     }
+    // Every version's key, not only the live one's.
     const known = await ctx.db
-      .select({ objectKey: documents.objectKey })
-      .from(documents)
+      .select({ objectKey: documentVersions.objectKey })
+      .from(documentVersions)
+      .innerJoin(documents, eq(documents.id, documentVersions.documentId))
       .where(
         and(
           eq(documents.bucketId, bucket.id),
           inArray(
-            documents.objectKey,
+            documentVersions.objectKey,
             files.map((file) => file.key),
           ),
         ),
@@ -220,11 +225,7 @@ export async function scanBucket(
       }
     }
     if (rows.length > 0) {
-      const inserted = await ctx.db
-        .insert(documents)
-        .values(rows)
-        .onConflictDoNothing({ target: [documents.bucketId, documents.objectKey] })
-        .returning({ id: documents.id });
+      const inserted = await insertDocuments(ctx.db, rows, DocumentVersionCreator.Owner);
       result.imported += inserted.length;
       // Another scan, a moment ahead, added the rest.
       result.alreadyListed += rows.length - inserted.length;

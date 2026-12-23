@@ -5,8 +5,8 @@ import { objectKeyFor, safeKeyName } from '../../documents/keys.ts';
 const OBJECT_ID = '0b7c8a52-5a52-4d6e-9d1f-6f3f0c2a9e11';
 
 describe('object keys', () => {
-  it('puts the object id before the filename, at the bucket top level', () => {
-    expect(objectKeyFor(OBJECT_ID, 'report.pdf')).toBe(`${OBJECT_ID}-report.pdf`);
+  it('puts the object id and the version before the filename, at the bucket top level', () => {
+    expect(objectKeyFor(OBJECT_ID, 12, 'report.pdf')).toBe(`${OBJECT_ID}-v12-report.pdf`);
   });
 
   it.each([
@@ -28,7 +28,7 @@ describe('object keys', () => {
   });
 
   it('never has a slash or a character outside the safe set', () => {
-    const key = objectKeyFor(OBJECT_ID, '../../etc/passwd\u0000 ü?*<>|"');
+    const key = objectKeyFor(OBJECT_ID, 1, '../../etc/passwd\u0000 ü?*<>|"');
     expect(key).toMatch(/^[A-Za-z0-9._-]+$/);
     expect(key).not.toContain('/');
   });

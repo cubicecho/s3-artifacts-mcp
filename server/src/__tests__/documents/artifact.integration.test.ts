@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import { Readable } from 'node:stream';
-import { DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SecretPurpose } from '../../core/secrets.ts';
 import { BYTES_PER_MEBIBYTE, HttpStatus } from '../../core/wire.ts';
 import { objectKeyFor } from '../../documents/keys.ts';
+import { FIRST_VERSION } from '../../documents/versions.ts';
 import { createApp } from '../../http/app.ts';
 import { createStorageRegistry } from '../../storage/registry.ts';
 import { createS3Storage } from '../../storage/s3.ts';
@@ -17,6 +17,7 @@ import {
   createTestStorageDeps,
   createUser,
   insertBucket,
+  insertDocument,
   listen,
   portOf,
   type TestDb,
@@ -43,7 +44,7 @@ describe.skipIf(!isConfigured)('GET /a/:id over a real bucket', () => {
   const body = randomBytes(BYTES_PER_MEBIBYTE);
   const etag = `"${createHash('sha256').update(body).digest('hex')}"`;
   const id = crypto.randomUUID();
-  const objectKey = objectKeyFor(id, 'page.bin');
+  const objectKey = objectKeyFor(id, FIRST_VERSION, 'page.bin');
   let db: TestDb;
   let server: Server;
   let url: string;
@@ -59,7 +60,7 @@ describe.skipIf(!isConfigured)('GET /a/:id over a real bucket', () => {
     });
     const contentType = 'application/octet-stream';
     await bucket.uploadStream(objectKey, Readable.from([body]), { contentType, size: body.length });
-    await db.insert(documents).values({
+    await insertDocument(db, {
       id,
       userId: owner,
       bucketId,
@@ -69,7 +70,6 @@ describe.skipIf(!isConfigured)('GET /a/:id over a real bucket', () => {
       contentType,
       size: body.length,
       sha256: createHash('sha256').update(body).digest('hex'),
-      status: DocumentStatus.Ready,
       shared: true,
     });
     const storage = createStorageRegistry({ db, secrets });

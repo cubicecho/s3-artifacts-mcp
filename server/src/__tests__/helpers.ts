@@ -1,3 +1,4 @@
+import { randomUUIDv7 } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { relations } from '@cubicecho/s3-artifacts-mcp-db/relations';
@@ -6,17 +7,21 @@ import { createSetupGate, type MagicLink, type SetupGate } from '@cubicecho/serv
 import { createRateLimiter, type RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { PGlite } from '@electric-sql/pglite';
 import { pushSchema } from 'drizzle-kit/api-postgres';
-import { getTableName, is, sql, Table } from 'drizzle-orm';
+import { eq, getTableName, is, sql, Table } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { Express } from 'express';
 import { type ExecutionResult, graphql } from 'graphql';
+import { expect } from 'vitest';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
 import { type Auth, createAuth } from '../auth/better-auth.ts';
 import { appUrl } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { RATE_LIMIT_DEFAULTS } from '../core/defaults.ts';
 import { createSecretBox, type SecretBox, SecretPurpose } from '../core/secrets.ts';
+import { titleFromFilename } from '../documents/create.ts';
+import { objectKeyFor } from '../documents/keys.ts';
 import { createDocumentMover, type DocumentMover } from '../documents/mover.ts';
+import { FIRST_VERSION, insertDocuments, listVersions } from '../documents/versions.ts';
 import { createSchema } from '../graphql/build-schema.ts';
 import { createStorageRegistry, type StorageRegistry } from '../storage/registry.ts';
 import { createMemoryBackend, type MemoryBackend } from './memory-storage.ts';
@@ -173,6 +178,85 @@ export async function insertBucket(
     })
     .returning({ id: dbSchema.buckets.id });
   return row.id;
+}
+
+/**
+ * Inserts a document with its version 1, live unless the document is pending. It is a small ready text file unless
+ * told otherwise, and nothing is put in its bucket.
+ *
+ * @param db - Test db.
+ * @param values - Whose document it is and its bucket, and any other columns to set.
+ * @returns The row.
+ */
+export async function insertDocument(
+  db: TestDb,
+  values: Partial<dbSchema.NewDocument> & Pick<dbSchema.NewDocument, 'userId' | 'bucketId'>,
+): Promise<dbSchema.Document> {
+  const id = values.id ?? randomUUIDv7();
+  const filename = values.filename ?? 'notes.txt';
+  const row: dbSchema.NewDocument = {
+    id,
+    title: titleFromFilename(filename),
+    filename,
+    objectKey: objectKeyFor(id, FIRST_VERSION, filename),
+    contentType: 'text/plain',
+    size: 5,
+    status: dbSchema.DocumentStatus.Ready,
+    ...values,
+  };
+  const [inserted] = await insertDocuments(db, [row], dbSchema.DocumentVersionCreator.Owner);
+  return inserted;
+}
+
+/**
+ * Adds a version to a ready document and makes it live, as an update of it would. Nothing is put in its bucket.
+ *
+ * @param db - Test db.
+ * @param document - The document.
+ * @param [overrides] - Columns to change on the version.
+ * @returns The version.
+ */
+export async function insertLiveVersion(
+  db: TestDb,
+  document: dbSchema.Document,
+  overrides: Partial<dbSchema.NewDocumentVersion> = {},
+): Promise<dbSchema.DocumentVersion> {
+  const number = (await listVersions(db, document.id)).length + 1;
+  const [version] = await db
+    .insert(dbSchema.documentVersions)
+    .values({
+      userId: document.userId,
+      documentId: document.id,
+      number,
+      objectKey: objectKeyFor(randomUUIDv7(), number, document.filename),
+      size: document.size,
+      contentType: document.contentType,
+      createdBy: dbSchema.DocumentVersionCreator.Owner,
+      ...overrides,
+    })
+    .returning();
+  const { objectKey, size, sha256, contentType } = version;
+  await db
+    .update(dbSchema.documents)
+    .set({ liveVersionId: version.id, objectKey, size, sha256, contentType })
+    .where(eq(dbSchema.documents.id, document.id));
+  return version;
+}
+
+/**
+ * Asserts that a ready document's own columns are a copy of its live version's.
+ *
+ * @param db - Test db.
+ * @param documentId - The document.
+ * @returns Its versions, oldest first.
+ */
+export async function expectLiveVersionCopied(db: TestDb, documentId: string): Promise<dbSchema.DocumentVersion[]> {
+  const [document] = await db.select().from(dbSchema.documents).where(eq(dbSchema.documents.id, documentId));
+  const versions = await listVersions(db, documentId);
+  const { objectKey, size, sha256, contentType, userId } = document;
+  const live = versions.find((version) => version.id === document.liveVersionId);
+  expect(live).toMatchObject({ objectKey, size, sha256, contentType, userId });
+  return versions;
 }
 
 /** Who a session token signs in as, through the same call a request's context makes. */

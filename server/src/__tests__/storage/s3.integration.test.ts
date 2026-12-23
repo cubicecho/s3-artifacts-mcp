@@ -28,6 +28,7 @@ import {
   createTestSecrets,
   createUser,
   insertBucket,
+  insertDocument,
   type TestDb,
 } from '../helpers.ts';
 
@@ -258,8 +259,8 @@ describe.skipIf(isConfigured === false)(
 
       it('PUTs a file into the bucket, then serves a range of it', async () => {
         const id = crypto.randomUUID();
-        const objectKey = objectKeyFor(id, 'it-upload.bin');
-        await db.insert(documents).values({
+        const objectKey = objectKeyFor(id, 1, 'it-upload.bin');
+        await insertDocument(db, {
           id,
           userId: owner,
           bucketId,
@@ -302,9 +303,9 @@ describe.skipIf(isConfigured === false)(
 
         beforeAll(async () => {
           documentId = crypto.randomUUID();
-          objectKey = objectKeyFor(documentId, 'Shared notes.txt');
+          objectKey = objectKeyFor(documentId, 1, 'Shared notes.txt');
           await storage.upload(objectKey, body, { contentType: 'binary/octet-stream', size: Buffer.byteLength(body) });
-          await db.insert(documents).values({
+          await insertDocument(db, {
             id: documentId,
             userId: owner,
             bucketId,

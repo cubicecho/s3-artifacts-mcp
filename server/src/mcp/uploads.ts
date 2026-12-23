@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { type Bucket, type Document, DocumentStatus } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import {
+  type Bucket,
+  type Document,
+  DocumentStatus,
+  DocumentVersionCreator,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { describeBytes } from '../app-settings/app-settings.ts';
 import type { Context } from '../core/context.ts';
 import { MCP_DEFAULTS } from '../core/defaults.ts';
@@ -7,7 +12,8 @@ import { errorMessage } from '../core/errors.ts';
 import { MS_PER_SECOND, SECONDS_PER_MINUTE } from '../core/wire.ts';
 import { bucketStorageFor } from '../documents/bucket-storage.ts';
 import { createPendingDocument } from '../documents/create.ts';
-import { claimPending, deletePendingRow, markReady } from '../documents/rows.ts';
+import { claimPending, deletePendingRow } from '../documents/rows.ts';
+import { markReady } from '../documents/versions.ts';
 import { describeStorageError, type Storage } from '../storage/storage.ts';
 import { bucketDocument, NO_SUCH_DOCUMENT } from './access.ts';
 import { utf8ContentType } from './content-types.ts';
@@ -109,12 +115,13 @@ export async function uploadText(ctx: Context, bucket: Bucket, upload: TextUploa
         'Write it to a file and send it with create_upload instead.',
     );
   }
-  const document = await createPendingDocument(ctx, {
+  const input = {
     bucketId: bucket.id,
     filename: upload.filename,
     contentType: utf8ContentType(upload.contentType.trim()),
     size: body.length,
-  });
+  };
+  const document = await createPendingDocument(ctx, input, DocumentVersionCreator.Mcp);
   const storage = await bucketStorageFor(ctx, bucket.id);
   try {
     await storage.upload(document.objectKey, body, { contentType: document.contentType, size: body.length });
@@ -162,9 +169,9 @@ async function finish(
   storage: Storage,
   sha256: string,
 ): Promise<Document> {
-  const isReady = await markReady(ctx.db, document.id, sha256);
-  if (isReady) {
-    return { ...document, sha256, status: DocumentStatus.Ready };
+  const ready = await markReady(ctx.db, document.id, sha256);
+  if (ready !== null) {
+    return ready;
   }
   try {
     return await readyOrGone(ctx, bucket, document.id);
@@ -197,7 +204,7 @@ export async function startUpload(
         'Ask the owner to upload a larger file in the app.',
     );
   }
-  const document = await createPendingDocument(ctx, { bucketId: bucket.id, ...upload });
+  const document = await createPendingDocument(ctx, { bucketId: bucket.id, ...upload }, DocumentVersionCreator.Mcp);
   const storage = await bucketStorageFor(ctx, bucket.id);
   const expiresInSeconds = uploadUrlTtlMinutes * SECONDS_PER_MINUTE;
   let uploadUrl: string;

@@ -6,6 +6,7 @@ import {
   DocumentStatus,
   documentMoves,
   documents,
+  documentVersions,
   type NewDocument,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
@@ -19,7 +20,10 @@ import {
   createTestDb,
   createTestSecrets,
   createUser,
+  expectLiveVersionCopied,
   insertBucket,
+  insertDocument,
+  insertLiveVersion,
   resetTestDb,
   type TestDb,
 } from '../helpers.ts';
@@ -76,29 +80,25 @@ describe('moving a document', () => {
     target = backend.bucket('target');
     sourceId = await insertBucket(db, secrets, owner, { name: 'Source', bucket: 'source' });
     targetId = await insertBucket(db, secrets, owner, { name: 'Target', bucket: 'target' });
-    documentId = await insertDocument();
+    documentId = await storeDocument();
   });
 
   const client = (userId = owner) => createClient(db, userId, { secrets, backend, storage, mover });
 
-  async function insertDocument(overrides: Partial<NewDocument> = {}): Promise<string> {
+  async function storeDocument(overrides: Partial<NewDocument> = {}): Promise<string> {
     source.objects.set(OLD_KEY, { body: BODY, contentType: 'application/pdf' });
-    const [row] = await db
-      .insert(documents)
-      .values({
-        userId: owner,
-        bucketId: sourceId,
-        title: 'Report',
-        filename: 'report.pdf',
-        objectKey: OLD_KEY,
-        contentType: 'application/pdf',
-        size: BODY.length,
-        sha256: SHA256,
-        status: DocumentStatus.Ready,
-        ...overrides,
-      })
-      .returning({ id: documents.id });
-    return row.id;
+    const { id } = await insertDocument(db, {
+      userId: owner,
+      bucketId: sourceId,
+      title: 'Report',
+      filename: 'report.pdf',
+      objectKey: OLD_KEY,
+      contentType: 'application/pdf',
+      size: BODY.length,
+      sha256: SHA256,
+      ...overrides,
+    });
+    return id;
   }
 
   const startMove = () => client().expectOk(MOVE, { id: documentId, bucketId: targetId });
@@ -113,6 +113,7 @@ describe('moving a document', () => {
   /** Asserts the document is untouched, the other bucket empty, and the move says why. */
   async function expectFailed(reason: RegExp): Promise<void> {
     expect(await readDocument()).toMatchObject({ bucketId: sourceId, objectKey: OLD_KEY });
+    await expectLiveVersionCopied(db, documentId);
     expect(source.objects.get(OLD_KEY)?.body).toEqual(BODY);
     expect([...target.objects.keys()]).toEqual([]);
     expect(await readMoves()).toMatchObject([
@@ -155,6 +156,7 @@ describe('moving a document', () => {
     });
     if (state === DocumentMoveState.Deleting) {
       await db.update(documents).set({ bucketId: targetId, objectKey: toKey }).where(eq(documents.id, documentId));
+      await db.update(documentVersions).set({ objectKey: toKey }).where(eq(documentVersions.documentId, documentId));
     }
   }
 
@@ -169,10 +171,11 @@ describe('moving a document', () => {
 
     const moved = await readDocument();
     expect(moved).toMatchObject({ bucketId: targetId, title: 'Report', sha256: SHA256, status: DocumentStatus.Ready });
-    expect(moved.objectKey).toMatch(/-report\.pdf$/);
+    expect(moved.objectKey).toMatch(/^[0-9a-f-]{36}-v1-report\.pdf$/);
     expect(target.objects.get(moved.objectKey)).toEqual({ body: BODY, contentType: 'application/pdf' });
     expect([...source.objects.keys()]).toEqual([]);
     expect(await readMoves()).toEqual([]);
+    expect(await expectLiveVersionCopied(db, documentId)).toHaveLength(1);
   });
 
   it('fills in a scanned file’s missing hash, gives it an app-made key, and revokes its share links', async () => {
@@ -182,6 +185,7 @@ describe('moving a document', () => {
     await startMove();
     await mover.idle();
     expect((await readDocument()).sha256).toBe(SHA256);
+    await expectLiveVersionCopied(db, documentId);
     const after = await client().expectOk('{ shareLinks { state } }');
     expect(after.shareLinks).toEqual([{ state: 'revoked' }]);
   });
@@ -202,6 +206,15 @@ describe('moving a document', () => {
       await db.update(documents).set({ status: DocumentStatus.PendingUpload }).where(eq(documents.id, documentId));
       const pending = await client().expectError(MOVE, { id: documentId, bucketId: targetId });
       expect(pending.code).toBe(ErrorCode.Conflict);
+    });
+
+    it('refuses a document with more than one version, and leaves both where they are', async () => {
+      const second = await insertLiveVersion(db, await readDocument());
+      source.objects.set(second.objectKey, { body: BODY, contentType: 'application/pdf' });
+      const error = await client().expectError(MOVE, { id: documentId, bucketId: targetId });
+      expect(error).toEqual({ code: ErrorCode.Conflict, message: expect.stringMatching(/more than one version/) });
+      expect(await readMoves()).toEqual([]);
+      expect([...source.objects.keys()].sort()).toEqual([OLD_KEY, second.objectKey].sort());
     });
 
     it('refuses a bucket whose secret no longer decrypts', async () => {
@@ -343,6 +356,25 @@ describe('moving a document', () => {
       expect(await readMoves()).toMatchObject([{ state: DocumentMoveState.Failed }]);
     });
 
+    it('stops when the document gains a version, and leaves both where they are', async () => {
+      const held = holdCopy();
+      await startMove();
+      await held.reached;
+      // An older version going in beside the live one, which the document's own key does not show.
+      await db.insert(documentVersions).values({
+        userId: owner,
+        documentId,
+        number: 2,
+        objectKey: 'second',
+        size: 1,
+        contentType: 'application/pdf',
+        createdBy: 'owner',
+      });
+      held.release();
+      await mover.idle();
+      await expectFailed(/changed or deleted/);
+    });
+
     it('stops when the document is deleted, and leaves nothing in either bucket', async () => {
       const held = holdCopy();
       await startMove();
@@ -441,7 +473,7 @@ describe('moving a document', () => {
     await startMove();
     await held.reached;
     source.objects.set('second', { body: BODY, contentType: 'text/plain' });
-    const second = await insertDocument({ objectKey: 'second' });
+    const second = await storeDocument({ objectKey: 'second' });
     await client().expectOk(MOVE, { id: second, bucketId: targetId });
     expect(target.inFlight.size).toBe(1);
     held.release();

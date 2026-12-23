@@ -1,4 +1,4 @@
-import { buckets, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { buckets, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TEST_FAILED_REASON } from '../../buckets/resolvers.ts';
@@ -14,6 +14,7 @@ import {
   createTestDb,
   createTestSecrets,
   createUser,
+  insertDocument,
   type TestDb,
 } from '../helpers.ts';
 import { createMemoryBackend, type MemoryBackend } from '../memory-storage.ts';
@@ -367,16 +368,7 @@ describe('bucket resolvers', () => {
   describe('a bucket that documents point at', () => {
     /** Inserts a document in the bucket, its object stored too. */
     async function documentIn(bucketId: string, key: string) {
-      await db.insert(documents).values({
-        userId: owner,
-        bucketId,
-        title: key,
-        filename: `${key}.txt`,
-        objectKey: key,
-        contentType: 'text/plain',
-        size: 2,
-        status: DocumentStatus.Ready,
-      });
+      await insertDocument(db, { userId: owner, bucketId, filename: `${key}.txt`, objectKey: key, size: 2 });
       backend.bucket('artifacts').objects.set(key, { body: Buffer.from('hi'), contentType: 'text/plain' });
     }
 

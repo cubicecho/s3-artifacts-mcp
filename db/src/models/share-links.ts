@@ -50,7 +50,7 @@ export const shareLinks = pgTable(
     label: text('label'),
     permission: shareLinkPermission('permission').notNull(),
     urlEnc: text('url_enc').notNull(),
-    // The key the URL was signed for. Once the document's own key differs, the link is revoked.
+    // The key the URL was signed for: the live version's then. Once no version is at it, the link is revoked.
     objectKey: text('object_key').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdBy: shareLinkCreator('created_by').notNull(),

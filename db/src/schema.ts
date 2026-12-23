@@ -3,6 +3,7 @@ export * from './models/auth.ts';
 export * from './models/buckets.ts';
 export * from './models/document-moves.ts';
 export * from './models/document-tags.ts';
+export * from './models/document-versions.ts';
 export * from './models/documents.ts';
 export * from './models/share-links.ts';
 export * from './models/sso-providers.ts';
