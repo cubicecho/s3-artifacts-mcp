@@ -124,7 +124,7 @@ export function parseRange(header: string | undefined, size: number): RangeReque
 }
 
 /**
- * The headers every answer with a document's bytes carries.
+ * The headers an answer with a document's bytes is built from. The artifact route sets its own `cache-control`.
  *
  * @param document - The document.
  * @param download - Whether it is sent as an attachment.
@@ -139,7 +139,7 @@ export function contentHeaders(document: Document, download: boolean): Record<st
     'content-disposition': contentDisposition(document.filename, disposition),
     'accept-ranges': RANGE_UNIT,
     'x-content-type-options': 'nosniff',
-    // Revalidated each time: the URL may carry a token, and the bytes are the owner's alone.
+    // The content route's: its URL may carry a token, so no shared cache keeps the answer.
     'cache-control': 'private, no-cache',
     // A signed URL is a credential until it expires; a sandboxed page's links must not carry it away.
     'referrer-policy': 'no-referrer',
