@@ -3,7 +3,7 @@ import { eq, getTableName, is, Table } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorCode } from '../../core/errors.ts';
 import { contextValues, scope } from '../../graphql/tenancy.ts';
-import { closeTestDb, createClient, createTestDb, createUser, type TestDb } from '../helpers.ts';
+import { closeTestDb, createClient, createTestDb, createUser, insertDocument, type TestDb } from '../helpers.ts';
 
 // The test that fails when someone adds a table and forgets tenancy. `scope` is
 // what confines every generated read to the caller; a table missing from it is
@@ -60,7 +60,7 @@ describe('tenancy at runtime', () => {
 
   let bobBucket: string;
   let bobDocument: string;
-  let bobVersion: string;
+  let bobVersion: string | null;
   let bobLink: string;
   let bobTag: string;
 
@@ -84,36 +84,15 @@ describe('tenancy at runtime', () => {
       })
       .returning({ id: dbSchema.buckets.id });
     bobBucket = row.id;
-    const [document] = await db
-      .insert(dbSchema.documents)
-      .values({
-        userId: bob,
-        bucketId: bobBucket,
-        title: 'Bob’s notes',
-        filename: 'notes.txt',
-        objectKey: 'notes',
-        contentType: 'text/plain',
-        size: 5,
-      })
-      .returning({ id: dbSchema.documents.id });
-    bobDocument = document.id;
-    const [version] = await db
-      .insert(dbSchema.documentVersions)
-      .values({
-        userId: bob,
-        documentId: bobDocument,
-        number: 1,
-        objectKey: 'notes',
-        contentType: 'text/plain',
-        size: 5,
-        createdBy: 'owner',
-      })
-      .returning({ id: dbSchema.documentVersions.id });
-    bobVersion = version.id;
-    await db
-      .update(dbSchema.documents)
-      .set({ liveVersionId: bobVersion })
-      .where(eq(dbSchema.documents.id, bobDocument));
+    const { id, liveVersionId } = await insertDocument(db, {
+      userId: bob,
+      bucketId: bobBucket,
+      title: 'Bob’s notes',
+      filename: 'notes.txt',
+      objectKey: 'notes',
+    });
+    bobDocument = id;
+    bobVersion = liveVersionId;
     const [link] = await db
       .insert(dbSchema.shareLinks)
       .values({
