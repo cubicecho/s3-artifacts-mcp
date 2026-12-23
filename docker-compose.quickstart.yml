@@ -29,6 +29,9 @@
 #   S3AM_VERSION       The image tag to run, e.g. 1.3.0. Default: latest.
 #   APP_URL            Behind a reverse proxy, the address people use, e.g.
 #                      https://docs.example.com. Default: http://S3AM_HOST:S3AM_PORT.
+#   ARTIFACT_ORIGIN    A second address that reaches the app's port, for artifact
+#                      pages alone, e.g. https://artifacts.example.com. Default:
+#                      they share the app's address, and the log warns about it.
 #
 # After it starts.
 # Open http://S3AM_HOST:3005 and set it up: the SETUP_CODE above and your email
@@ -89,6 +92,8 @@ services:
       DATABASE_URL: postgres://s3am:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/s3am
       # The address emailed sign-in links point at.
       APP_URL: ${APP_URL:-http://${S3AM_HOST:?set S3AM_HOST to this machine's hostname or LAN IP}:${S3AM_PORT:-3005}}
+      # A second address for this server, for artifact pages alone. Empty: they share the app's.
+      ARTIFACT_ORIGIN: ${ARTIFACT_ORIGIN:-}
       # What you type to set a new instance up. Does nothing once there is an owner.
       SETUP_CODE: ${SETUP_CODE:?set SETUP_CODE — openssl rand -hex 16}
       # "true" lets anyone who can reach a new instance set it up without a code,

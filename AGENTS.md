@@ -87,7 +87,7 @@ s3-artifacts-mcp/
 │       ├── recover.ts       # The recovery command: prints a sign-in link for the owner
 │       ├── index.ts         # Boot only: preflight, wait for Postgres, migrate, createApp, listen, stop on a signal
 │       ├── core/            # config, defaults, wire, errors, postgres-errors, validation, context, preflight, limiter, preload-env, secrets
-│       ├── http/            # app (createApp), health, shutdown, sso (the two OIDC legs), forwarded, content (/api routes); mounts mcp/
+│       ├── http/            # app (createApp), health, shutdown, sso (the two OIDC legs), forwarded, artifacts (/a, and the split between the app's host and the content host), content (/api routes); mounts mcp/
 │       ├── graphql/         # handler, build-schema, schema, tenancy, write-schema, docs, parent-id, naming
 │       ├── auth/            # better-auth (with the owner gate), owner, email, recovery, throttle, admin, resolvers
 │       ├── sso/             # The app's GraphQL for pairing (resolvers, over the plugin)
@@ -156,6 +156,7 @@ what is about the network.** Everything else is a setting in the UI.
 | `DATABASE_URL` | Settings live in the database. |
 | `BETTER_AUTH_SECRET` | Signs sessions, and derives the key bucket secrets and share URLs are encrypted with. Rotating it makes every stored bucket secret unreadable; Settings then asks for each again. |
 | `APP_URL` (optional) | Magic-link and OIDC redirect URLs. |
+| `ARTIFACT_ORIGIN` (optional) | Network fact: the content host, where artifact pages are served and the app is not. |
 | `PORT` (optional) | Listening port. |
 | `TRUST_PROXY` (optional) | The sign-in throttle needs it before anyone is signed in. |
 | `SETUP_CODE`, `OPEN_SETUP` (optional) | Who may set up an instance that has no owner to ask. |
@@ -342,6 +343,19 @@ what lets `http/app.test.ts` run the real app on a random port. There is no
 CORS: the server serves its own client, and Yoga's default of answering every
 origin is off in `graphql/handler.ts`. Later dependencies (the storage
 registry) go in through `createApp`, never as a module-level instance.
+
+**Artifact pages have a host of their own, and nothing else answers there**
+(`http/artifacts.ts`). With `ARTIFACT_ORIGIN` set, `/a/*` is 404 on every other
+host, and every other path, `/healthz` included, is 404 on that one. Any host
+that isn't the content host is the app's, so LAN addresses and the image's
+healthcheck keep working. Rules that are easy to break:
+
+- **`mountArtifacts` comes before every other route in `createApp`**, just after
+  `trust proxy`. A route mounted above it answers on the content host too.
+- **`/a/*` never reaches the static handler**, on any host, with the variable set
+  or not: its fallback would answer with the app.
+- **The host is `req.host`**, so a forwarded one counts only from a hop
+  `TRUST_PROXY` allows. Compare it with `isHostOf`, which preflight uses too.
 
 **Boot waits, shutdown drains.** `prepareDatabase` runs before `migrate`: it waits for
 Postgres, creates a missing database, and refuses a server older than 18 with nothing changed.
