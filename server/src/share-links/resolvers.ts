@@ -1,11 +1,11 @@
 import {
-  documents,
+  documentVersions,
   ShareLinkCreator,
   type ShareLinkPermission,
   shareLinks,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { resolveSelection } from '@vantreeseba/drizzle-graphql';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, exists, sql } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
 import { z } from 'zod';
 import type { Context } from '../core/context.ts';
@@ -27,16 +27,17 @@ const SHARE_LINK_NOT_FOUND = 'Share link not found.';
 
 const idSchema = z.uuid();
 
-/** A link as its added fields need it: the sealed URL, and the key the link and its document are at. */
+/** A link as its added fields need it. */
 interface OwnedShareLink {
+  /** The sealed URL. */
   urlEnc: string;
-  objectKey: string;
   expiresAt: Date;
-  documentKey: string;
+  /** Whether a version of its document is still at the key it was signed for. */
+  isAtVersionKey: boolean;
 }
 
 /**
- * Loads one of the caller's links, with where its document's object is now.
+ * Loads one of the caller's links, with whether its object is still where it was signed for.
  *
  * @param ctx - The request.
  * @param id - The link's id, as sent.
@@ -49,15 +50,19 @@ async function ownShareLink(ctx: Context, id: unknown): Promise<OwnedShareLink> 
   if (parsed.success === false) {
     throw notFound(SHARE_LINK_NOT_FOUND);
   }
+  const versionAtKey = ctx.db
+    .select({ one: sql`1` })
+    .from(documentVersions)
+    .where(
+      and(eq(documentVersions.documentId, shareLinks.documentId), eq(documentVersions.objectKey, shareLinks.objectKey)),
+    );
   const [row] = await ctx.db
     .select({
       urlEnc: shareLinks.urlEnc,
-      objectKey: shareLinks.objectKey,
       expiresAt: shareLinks.expiresAt,
-      documentKey: documents.objectKey,
+      isAtVersionKey: sql<boolean>`${exists(versionAtKey)}`,
     })
     .from(shareLinks)
-    .innerJoin(documents, eq(documents.id, shareLinks.documentId))
     .where(and(eq(shareLinks.id, parsed.data), eq(shareLinks.userId, userId)));
   if (row === undefined) {
     throw notFound(SHARE_LINK_NOT_FOUND);
@@ -94,7 +99,7 @@ export function applyShareLinksExtension(schema: GraphQLSchema): GraphQLSchema {
     context: Context,
   ): Promise<ShareLinkState> => {
     const link = await ownShareLink(context, parentIdOf(parent, 'ShareLink.state'));
-    return shareLinkState(link, link.documentKey, new Date());
+    return shareLinkState(link, new Date());
   };
 
   mutations.createShareLink.resolve = async (

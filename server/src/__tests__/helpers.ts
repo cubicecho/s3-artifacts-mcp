@@ -209,6 +209,41 @@ export async function insertDocument(
 }
 
 /**
+ * Adds a version to a ready document and makes it live, as an update of it would. Nothing is put in its bucket.
+ *
+ * @param db - Test db.
+ * @param document - The document.
+ * @param [overrides] - Columns to change on the version.
+ * @returns The version.
+ */
+export async function insertLiveVersion(
+  db: TestDb,
+  document: dbSchema.Document,
+  overrides: Partial<dbSchema.NewDocumentVersion> = {},
+): Promise<dbSchema.DocumentVersion> {
+  const number = (await listVersions(db, document.id)).length + 1;
+  const [version] = await db
+    .insert(dbSchema.documentVersions)
+    .values({
+      userId: document.userId,
+      documentId: document.id,
+      number,
+      objectKey: objectKeyFor(randomUUIDv7(), number, document.filename),
+      size: document.size,
+      contentType: document.contentType,
+      createdBy: dbSchema.DocumentVersionCreator.Owner,
+      ...overrides,
+    })
+    .returning();
+  const { objectKey, size, sha256, contentType } = version;
+  await db
+    .update(dbSchema.documents)
+    .set({ liveVersionId: version.id, objectKey, size, sha256, contentType })
+    .where(eq(dbSchema.documents.id, document.id));
+  return version;
+}
+
+/**
  * Asserts that a ready document's own columns are a copy of its live version's.
  *
  * @param db - Test db.

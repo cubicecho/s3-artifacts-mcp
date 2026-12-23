@@ -8,6 +8,7 @@ import {
   DocumentMoveState,
   documentMoves,
   documents,
+  documentVersions,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, eq, ne } from 'drizzle-orm';
 import { MOVE_DEFAULTS, type MoveSettings } from '../core/defaults.ts';
@@ -232,7 +233,10 @@ export function createDocumentMover({ db, storage }: MoverDeps, overrides: Parti
     }
   };
 
-  /** Points the document at its copy, in step with the move's state. Answers the move, or throws having done nothing. */
+  /**
+   * Points the document and its one version at the copy, in step with the move's state. Answers the move, or throws
+   * having done nothing.
+   */
   const switchOver = (move: DocumentMove, document: Document, sha256: string): Promise<DocumentMove> =>
     db.transaction(async (tx) => {
       const [claimed] = await tx
@@ -252,14 +256,22 @@ export function createDocumentMover({ db, storage }: MoverDeps, overrides: Parti
           ),
         )
         .returning({ id: documents.id });
-      const isChanged = claimed === undefined || switched.length === 0;
+      const versions = await tx
+        .update(documentVersions)
+        .set({ objectKey: move.toKey, sha256 })
+        .where(eq(documentVersions.documentId, document.id))
+        .returning({ id: documentVersions.id });
+      const isChanged = claimed === undefined || switched.length === 0 || versions.length !== 1;
       if (isChanged) {
         throw new MoveStoppedError(MoveProblem.Changed);
       }
       return claimed;
     });
 
-  /** Points the document back at its old object. False when it is not at the copy any more, so there is no going back. */
+  /**
+   * Points the document and its version back at the old object. Null when it is not at the copy any more, so there is
+   * no going back.
+   */
   const switchBack = (move: DocumentMove, reason: string): Promise<DocumentMove | null> =>
     db.transaction(async (tx) => {
       if (move.documentId === null) {
@@ -279,6 +291,10 @@ export function createDocumentMover({ db, storage }: MoverDeps, overrides: Parti
       if (restored.length === 0) {
         return null;
       }
+      await tx
+        .update(documentVersions)
+        .set({ objectKey: move.fromKey })
+        .where(and(eq(documentVersions.documentId, move.documentId), eq(documentVersions.objectKey, move.toKey)));
       const [cleaning] = await tx
         .update(documentMoves)
         .set({ state: DocumentMoveState.Cleaning, error: reason })

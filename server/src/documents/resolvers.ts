@@ -16,6 +16,7 @@ import { rekeyDocument } from './rekey.ts';
 import { ownDocument } from './rows.ts';
 import { scanBucket } from './scan.ts';
 import { DOCUMENTS_SDL } from './sdl.ts';
+import { listVersions } from './versions.ts';
 
 // The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting, and
 // re-keying to revoke its share links (rekey.ts). Reads are the generated
@@ -106,17 +107,28 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
   mutations.deleteDocument.resolve = async (_parent: unknown, args: { id: string }, context: Context) => {
     const row = await ownDocument(context, args.id);
     const storage = await bucketStorageFor(context, row.bucketId);
-    try {
-      // Deleting a key with nothing at it succeeds, so a document whose object is already gone goes quietly.
-      await storage.delete([row.objectKey]);
-    } catch (error) {
-      const { code } = describeStorageError(error);
-      console.error(`[documents] could not delete the object of ${row.id}: ${errorMessage(error)}`);
-      throw withCode(
-        `The bucket refused to delete the file${code === null ? '' : ` (${code})`}. Nothing was deleted.`,
-        ErrorCode.StorageError,
-        { errorCode: code },
-      );
+    const versions = await listVersions(context.db, row.id);
+    const older = versions.map(({ objectKey }) => objectKey).filter((objectKey) => objectKey !== row.objectKey);
+    let deleted = 0;
+    // One key per call, which every service takes, and the served one last, so a refusal leaves the document whole.
+    for (const objectKey of [...older, row.objectKey]) {
+      try {
+        // Deleting a key with nothing at it succeeds, so a document whose object is already gone goes quietly.
+        await storage.delete([objectKey]);
+      } catch (error) {
+        const { code } = describeStorageError(error);
+        console.error(`[documents] could not delete an object of ${row.id}: ${errorMessage(error)}`);
+        const soFar =
+          deleted === 0
+            ? 'Nothing was deleted.'
+            : `Only ${deleted} of its older versions were deleted. Try again for the rest.`;
+        throw withCode(
+          `The bucket refused to delete the file${code === null ? '' : ` (${code})`}. ${soFar}`,
+          ErrorCode.StorageError,
+          { errorCode: code },
+        );
+      }
+      deleted += 1;
     }
     await context.db.delete(documents).where(and(eq(documents.id, row.id), eq(documents.userId, row.userId)));
     return true;

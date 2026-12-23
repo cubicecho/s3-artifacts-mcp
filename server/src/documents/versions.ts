@@ -110,3 +110,40 @@ export function listVersions(db: DB, documentId: string): Promise<DocumentVersio
     .where(eq(documentVersions.documentId, documentId))
     .orderBy(asc(documentVersions.number));
 }
+
+/**
+ * Points a version at another key in its bucket, and its document with it when the version is live, guarded on the
+ * key the version was read at.
+ *
+ * @param db - The database.
+ * @param version - The version as it was read.
+ * @param toKey - The key its bytes are at now.
+ * @returns Whether it was still at that key. False when it was deleted or given another key meanwhile.
+ */
+export function switchVersionKey(
+  db: DB,
+  version: Pick<DocumentVersion, 'id' | 'documentId' | 'objectKey'>,
+  toKey: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // Locked, so which version is live cannot change before both rows have.
+    const [document] = await tx
+      .select({ liveVersionId: documents.liveVersionId })
+      .from(documents)
+      .where(eq(documents.id, version.documentId))
+      .for('update');
+    const switched = await tx
+      .update(documentVersions)
+      .set({ objectKey: toKey })
+      .where(and(eq(documentVersions.id, version.id), eq(documentVersions.objectKey, version.objectKey)))
+      .returning({ id: documentVersions.id });
+    if (switched.length === 0) {
+      return false;
+    }
+    const isLive = document?.liveVersionId === version.id;
+    if (isLive) {
+      await tx.update(documents).set({ objectKey: toKey }).where(eq(documents.id, version.documentId));
+    }
+    return true;
+  });
+}

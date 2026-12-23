@@ -75,7 +75,7 @@ const COLUMN_DOCS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     documentId: 'The document the link opens.',
     label: 'What the owner called the link, to tell it apart. Null for none.',
     permission: '`view` asks the browser to show the file, `download` to save it. Neither stops a copy being kept.',
-    objectKey: 'The key the link was signed for. Once the document’s own key differs, the link is revoked.',
+    objectKey: 'The key the link was signed for. Once no version of the document is at it, the link is revoked.',
     expiresAt: 'When the bucket stops accepting the link: at most 7 days after it was made.',
     createdBy: '`owner` for a link made in the app, `mcp` for one an MCP client made.',
   }),

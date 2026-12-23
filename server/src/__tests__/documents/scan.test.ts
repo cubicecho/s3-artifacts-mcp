@@ -16,6 +16,8 @@ import {
   createUser,
   expectLiveVersionCopied,
   insertBucket,
+  insertDocument,
+  insertLiveVersion,
   resetTestDb,
   type TestDb,
 } from '../helpers.ts';
@@ -138,6 +140,15 @@ describe('scanBucket', () => {
     put(createDocumentUpload.document.objectKey);
     const { scanBucket: result } = await client().expectOk(SCAN, { id: bucketId });
     expect(result).toMatchObject({ imported: 0, alreadyListed: 1 });
+    expect(await listed()).toHaveLength(1);
+  });
+
+  it('takes neither version of a document for a file of its own', async () => {
+    const document = await insertDocument(db, { userId: owner, bucketId });
+    const { objectKey } = await insertLiveVersion(db, document);
+    put(document.objectKey, objectKey);
+    const { scanBucket: result } = await client().expectOk(SCAN, { id: bucketId });
+    expect(result).toMatchObject({ imported: 0, alreadyListed: 2 });
     expect(await listed()).toHaveLength(1);
   });
 

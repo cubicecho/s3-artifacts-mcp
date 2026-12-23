@@ -3,6 +3,7 @@ import {
   appSettings,
   type Document,
   DocumentStatus,
+  type DocumentVersion,
   documents,
   shareLinks,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
@@ -21,8 +22,10 @@ import {
   createTestDb,
   createTestSecrets,
   createUser,
+  expectLiveVersionCopied,
   insertBucket,
   insertDocument,
+  insertLiveVersion,
   resetTestDb,
   type TestDb,
 } from '../helpers.ts';
@@ -263,9 +266,9 @@ describe('share links', () => {
 
     it('decides revoked over expired', () => {
       const past = new Date(NOW.getTime() - 1);
-      expect(shareLinkState({ objectKey: 'old', expiresAt: past }, 'new', NOW)).toBe(ShareLinkState.Revoked);
-      expect(shareLinkState({ objectKey: 'same', expiresAt: past }, 'same', NOW)).toBe(ShareLinkState.Expired);
-      expect(shareLinkState({ objectKey: 'same', expiresAt: NOW }, 'same', NOW)).toBe(ShareLinkState.Expired);
+      expect(shareLinkState({ isAtVersionKey: false, expiresAt: past }, NOW)).toBe(ShareLinkState.Revoked);
+      expect(shareLinkState({ isAtVersionKey: true, expiresAt: past }, NOW)).toBe(ShareLinkState.Expired);
+      expect(shareLinkState({ isAtVersionKey: true, expiresAt: NOW }, NOW)).toBe(ShareLinkState.Expired);
     });
   });
 
@@ -337,9 +340,92 @@ describe('share links', () => {
       expect(code).toBe(ErrorCode.StorageError);
       expect(message).toMatch(/AccessDenied.*could not be revoked\. Nothing was changed/);
       expect(await currentKey()).toBe(document.objectKey);
+      await expectLiveVersionCopied(db, document.id);
       expect((await client().expectOk(ALL_LINKS)).shareLinks[0].state).toBe(ShareLinkState.Active);
       expect((await backend.fetch(link.url)).status).toBe(HttpStatus.Ok);
       errors.mockRestore();
+    });
+
+    describe('a document with two versions', () => {
+      const NEW_BODY = Buffer.from('%PDF-1.4 the corrected numbers');
+      let second: DocumentVersion;
+      let toFirst: { id: string; url: string };
+      let toSecond: { id: string; url: string };
+
+      beforeEach(async () => {
+        toFirst = await share();
+        second = await insertLiveVersion(db, document, { size: NEW_BODY.length });
+        bucket.objects.set(second.objectKey, { body: NEW_BODY, contentType: 'application/pdf' });
+        toSecond = await share();
+      });
+
+      /** Every link's state, by its id. */
+      async function states(): Promise<Record<string, string>> {
+        const { shareLinks: links } = await client().expectOk(ALL_LINKS);
+        return Object.fromEntries(links.map((link: { id: string; state: string }) => [link.id, link.state]));
+      }
+
+      /** What each link opens, or its status when it does not. */
+      async function opened(link: { url: string }): Promise<string | number> {
+        const response = await backend.fetch(link.url);
+        return response.ok ? response.text() : response.status;
+      }
+
+      it('keeps a link on the version it was made for, active, when another goes live', async () => {
+        expect(await states()).toEqual({
+          [toFirst.id]: ShareLinkState.Active,
+          [toSecond.id]: ShareLinkState.Active,
+        });
+        expect([await opened(toFirst), await opened(toSecond)]).toEqual([BODY.toString(), NEW_BODY.toString()]);
+      });
+
+      it('revokes the links to both, and keeps both files', async () => {
+        await client().expectOk(REKEY, { id: document.id });
+        expect(await states()).toEqual({
+          [toFirst.id]: ShareLinkState.Revoked,
+          [toSecond.id]: ShareLinkState.Revoked,
+        });
+        expect([await opened(toFirst), await opened(toSecond)]).toEqual([HttpStatus.NotFound, HttpStatus.NotFound]);
+
+        const versions = await expectLiveVersionCopied(db, document.id);
+        const keys = versions.map(({ objectKey }) => objectKey);
+        expect(keys).toEqual([
+          expect.stringMatching(/^[0-9a-f-]{36}-v1-Quarterly-report\.pdf$/),
+          expect.stringMatching(/^[0-9a-f-]{36}-v2-Quarterly-report\.pdf$/),
+        ]);
+        expect([...bucket.objects.keys()].sort()).toEqual([...keys].sort());
+        expect(keys.map((key) => bucket.objects.get(key)?.body)).toEqual([BODY, NEW_BODY]);
+        expect(await currentKey()).toBe(keys[1]);
+      });
+
+      it('says some links were already revoked when the bucket refuses part way, and finishes when tried again', async () => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const remove = bucket.delete;
+        bucket.delete = async (keys) => {
+          if (keys.includes(document.objectKey)) {
+            throw Object.assign(new Error('refused'), { name: 'AccessDenied' });
+          }
+          await remove(keys);
+        };
+        const { code, message } = await client().expectError(REKEY, { id: document.id });
+        expect(code).toBe(ErrorCode.StorageError);
+        expect(message).toMatch(/could not be revoked\. The links to 1 of its 2 versions were already revoked/);
+        expect(await states()).toEqual({
+          [toFirst.id]: ShareLinkState.Active,
+          [toSecond.id]: ShareLinkState.Revoked,
+        });
+        expect([await opened(toFirst), await opened(toSecond)]).toEqual([BODY.toString(), HttpStatus.NotFound]);
+        await expectLiveVersionCopied(db, document.id);
+        expect(bucket.objects.size).toBe(2);
+
+        bucket.delete = remove;
+        await client().expectOk(REKEY, { id: document.id });
+        expect(await states()).toEqual({
+          [toFirst.id]: ShareLinkState.Revoked,
+          [toSecond.id]: ShareLinkState.Revoked,
+        });
+        errors.mockRestore();
+      });
     });
 
     it('refuses a document still uploading', async () => {
