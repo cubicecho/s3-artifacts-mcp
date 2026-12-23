@@ -25,6 +25,8 @@ flowchart LR
   document -->|tagged with| tag[Tag]
   document -->|createShareLink| link[Share link]
   link -->|opened from the bucket| recipient[Recipient]
+  document -->|served at /a/:id| page[Artifact page]
+  page -->|opened from this server| reader[Reader]
 ```
 
 - **An agent hands over a file:** an API key reaches one bucket's MCP endpoint, an upload
@@ -32,8 +34,10 @@ flowchart LR
   gives its user.
 - **The owner manages:** buckets, documents (upload, scan, rename, move, re-key, delete),
   tags, share links, API keys and app settings, all through the app.
-- **A recipient opens a link** straight from the bucket. Nothing in this system is in the
-  path.
+- **A recipient opens a share link** straight from the bucket. Nothing in this system is
+  in the path.
+- **A reader opens an artifact page** at `/a/:id`. The server streams the document from its
+  bucket, for as long as the document exists.
 
 Dependencies point from the specific to the general: a share link knows its document, a
 document its bucket, and every row its owner. A bucket knows nothing of MCP keys; a key's
@@ -48,6 +52,7 @@ Who can change things, and through what.
 | Owner | The one person who set the instance up | A session: `/graphql` and the content routes under `/api` | Everything they own: buckets, documents, tags, share links, API keys, app settings, OIDC providers |
 | Agent | An MCP client holding an `s3a_` API key | `/mcp/b/:slug` only, for buckets with MCP on and inside the key's bucket limit | In a writable bucket: documents it uploads, their tags, and share links. In a read-only one: nothing |
 | Recipient | Anyone holding a share link | The bucket's public endpoint, never this server | Nothing |
+| Reader | Anyone who has a ready document's id, with no session, key or token | `/a/:id` on this server, on the content host when there is one | Nothing |
 | Setup visitor | Whoever reaches an instance with no owner | The setup page, with the setup code (or within the open setup window) | Makes the owner, and may pair an OIDC provider |
 | Background work | The upload sweeper and the document mover, in the server process | Direct database and storage access | Only pending documents (sweeper) and documents with a move under way (mover) |
 
@@ -288,6 +293,12 @@ S3 allows). Owner: `server/src/share-links/expiry.ts`.
 Whether a share link still opens. Revoked means no version of its document is at the key it
 was made for. Owner: `server/src/share-links/state.ts::ShareLinkState`.
 
+#### Artifact page
+
+A document's permanent address, `/a/` and its id, which opens for anyone who has it and
+never expires. The server streams the file from its bucket. Owner:
+`server/src/documents/artifact.ts::createArtifactRouter`.
+
 ### Agents
 
 #### API key (bucket limit)
@@ -363,4 +374,6 @@ document is pending until its bytes arrive whole, then ready, tagged by name, an
 share link with a permission and an expiry, signed for the bucket's public endpoint. The
 agent hands the link to its user, a recipient, who opens it straight from the bucket. The
 link is active until it expires, or revoked once the owner re-keys or moves the document.
-The owner can also scan a bucket to make documents of the files already in it.
+Every ready document also has an artifact page, which never expires and which any reader
+who has its id opens through the server. The owner can also scan a bucket to make
+documents of the files already in it.

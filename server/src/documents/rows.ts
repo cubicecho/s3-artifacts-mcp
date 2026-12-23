@@ -62,8 +62,8 @@ export async function ownDocument(ctx: Context, id: unknown): Promise<Document> 
 }
 
 /**
- * Loads a document whose bytes are in its bucket, whoever owns it. Only for a caller that holds its own proof
- * of access to this document, as a signed content URL is.
+ * Loads a document whose bytes are in its bucket, whoever owns it. It checks nothing about the reader: a signed
+ * content URL carries its own proof of access, and an artifact page opens for anyone who has the id.
  *
  * @param db - The database.
  * @param id - The id as sent.

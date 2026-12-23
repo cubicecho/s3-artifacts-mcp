@@ -61,6 +61,22 @@ export type RangeRequest =
 /** Who may read the document: its owner's session, or a signed URL. */
 export type ContentAccess = { userId: string } | { token: string };
 
+/** One document's bytes to send, and how. */
+export interface DocumentAnswer {
+  document: Document;
+  /** Every header but the length and range ones, which the sender works out. */
+  headers: Record<string, string>;
+  /** The `Range` header to honour. Undefined sends the whole file. */
+  range: string | undefined;
+}
+
+/**
+ * Answers a GET or HEAD with a document's bytes, or 416 when the range starts past the end. It throws a RouteError,
+ * with nothing sent yet, when the bytes cannot be opened: NOT_FOUND when the object is gone from the bucket,
+ * otherwise the bucket's failure.
+ */
+export type DocumentSender = (req: Request, res: Response, answer: DocumentAnswer) => Promise<void>;
+
 /** What the download route is built from. */
 export interface DownloadRouteDeps {
   db: DB;
@@ -108,7 +124,7 @@ export function parseRange(header: string | undefined, size: number): RangeReque
 }
 
 /**
- * The headers every answer with a document's bytes carries.
+ * The headers an answer with a document's bytes is built from. The artifact route sets its own `cache-control`.
  *
  * @param document - The document.
  * @param download - Whether it is sent as an attachment.
@@ -123,7 +139,7 @@ export function contentHeaders(document: Document, download: boolean): Record<st
     'content-disposition': contentDisposition(document.filename, disposition),
     'accept-ranges': RANGE_UNIT,
     'x-content-type-options': 'nosniff',
-    // Revalidated each time: the URL may carry a token, and the bytes are the owner's alone.
+    // The content route's: its URL may carry a token, so no shared cache keeps the answer.
     'cache-control': 'private, no-cache',
     // A signed URL is a credential until it expires; a sandboxed page's links must not carry it away.
     'referrer-policy': 'no-referrer',
@@ -148,6 +164,77 @@ function writeHeaders(res: Response, status: number, headers: Record<string, str
 }
 
 /**
+ * Builds the function that answers a GET or HEAD with a document's bytes. It decides nothing about who may read
+ * them: its caller has.
+ *
+ * @param registry - Every bucket's storage.
+ * @returns The sender.
+ */
+export function createDocumentSender(registry: StorageRegistry): DocumentSender {
+  /**
+   * Opens the object, or the part of it asked for.
+   *
+   * @param document - The document.
+   * @param range - The part, or undefined for all of it.
+   * @returns The bytes.
+   * @throws RouteError NOT_FOUND when the object is gone from the bucket, STORAGE_ERROR when the bucket fails.
+   */
+  const open = async (document: Document, range: ByteRange | undefined): Promise<Readable> => {
+    const storage = await openBucketStorage(registry, document.bucketId);
+    try {
+      return await storage.getStream(document.objectKey, range);
+    } catch (error) {
+      const { code } = describeStorageError(error);
+      if (code !== null && MISSING_OBJECT_CODES.has(code)) {
+        throw new RouteError(HttpStatus.NotFound, ErrorCode.NotFound, 'The file is missing from its bucket.');
+      }
+      console.error(`[download] ${document.id} failed: ${errorMessage(error)}`);
+      throw new RouteError(HttpStatus.BadGateway, ErrorCode.StorageError, 'The bucket could not be read.');
+    }
+  };
+
+  return async (req, res, answer) => {
+    const { document, headers, range: rangeHeader } = answer;
+    const { size } = document;
+    const requested = parseRange(rangeHeader, size);
+    if (requested.kind === RangeKind.Unsatisfiable) {
+      const refusal = new RouteError(
+        HttpStatus.RangeNotSatisfiable,
+        ErrorCode.BadUserInput,
+        `The range starts past the end of the ${size}-byte file.`,
+      );
+      sendRouteError(res, refusal, { 'content-range': `${RANGE_UNIT} */${size}` });
+      return;
+    }
+    const range = requested.kind === RangeKind.Part ? requested.range : undefined;
+    const partHeaders: Record<string, string> =
+      range === undefined
+        ? { 'content-length': String(size) }
+        : {
+            'content-length': String(range.last - range.first + 1),
+            'content-range': `${RANGE_UNIT} ${range.first}-${range.last}/${size}`,
+          };
+    const status = range === undefined ? HttpStatus.Ok : HttpStatus.PartialContent;
+    if (req.method === HEAD) {
+      writeHeaders(res, status, { ...headers, ...partHeaders });
+      res.end();
+      return;
+    }
+    const body = await open(document, range);
+    writeHeaders(res, status, { ...headers, ...partHeaders });
+    try {
+      await pipeline(body, res);
+    } catch (error) {
+      const isClientGone = error instanceof Error && 'code' in error && error.code === PREMATURE_CLOSE;
+      if (isClientGone === false) {
+        console.error(`[download] ${document.id} broke off: ${errorMessage(error)}`);
+      }
+      res.destroy();
+    }
+  };
+}
+
+/**
  * Builds the handler for a document's bytes.
  *
  * @param deps - The database, the storage registry and the secret box.
@@ -155,6 +242,8 @@ function writeHeaders(res: Response, status: number, headers: Record<string, str
  *   the route, or the URL's token. It answers every outcome itself.
  */
 export function createDownloadHandler({ db, storage: registry, secrets }: DownloadRouteDeps) {
+  const send = createDocumentSender(registry);
+
   /**
    * Finds the document the caller may read.
    *
@@ -182,85 +271,17 @@ export function createDownloadHandler({ db, storage: registry, secrets }: Downlo
     return document;
   };
 
-  /**
-   * Opens the object, or the part of it asked for.
-   *
-   * @param document - The document.
-   * @param range - The part, or undefined for all of it.
-   * @returns The bytes.
-   * @throws RouteError NOT_FOUND when the object is gone from the bucket, STORAGE_ERROR when the bucket fails.
-   */
-  const open = async (document: Document, range: ByteRange | undefined): Promise<Readable> => {
-    const storage = await openBucketStorage(registry, document.bucketId);
-    try {
-      return await storage.getStream(document.objectKey, range);
-    } catch (error) {
-      const { code } = describeStorageError(error);
-      if (code !== null && MISSING_OBJECT_CODES.has(code)) {
-        throw new RouteError(HttpStatus.NotFound, ErrorCode.NotFound, 'The file is missing from its bucket.');
-      }
-      console.error(`[download] ${document.id} failed: ${errorMessage(error)}`);
-      throw new RouteError(HttpStatus.BadGateway, ErrorCode.StorageError, 'The bucket could not be read.');
-    }
-  };
-
   return async (req: Request, res: Response, access: ContentAccess): Promise<void> => {
     const download = req.query[DOWNLOAD_PARAM] === DOWNLOAD_ON;
-    let document: Document;
     try {
-      document = await readable(req.params.id, access, download);
+      const document = await readable(req.params.id, access, download);
+      await send(req, res, { document, headers: contentHeaders(document, download), range: req.headers.range });
     } catch (error) {
       if (error instanceof RouteError) {
         sendRouteError(res, error);
         return;
       }
       throw error;
-    }
-    const { size } = document;
-    const headers = contentHeaders(document, download);
-    const requested = parseRange(req.headers.range, size);
-    if (requested.kind === RangeKind.Unsatisfiable) {
-      const refusal = new RouteError(
-        HttpStatus.RangeNotSatisfiable,
-        ErrorCode.BadUserInput,
-        `The range starts past the end of the ${size}-byte file.`,
-      );
-      sendRouteError(res, refusal, { 'content-range': `${RANGE_UNIT} */${size}` });
-      return;
-    }
-    const range = requested.kind === RangeKind.Part ? requested.range : undefined;
-    const partHeaders: Record<string, string> =
-      range === undefined
-        ? { 'content-length': String(size) }
-        : {
-            'content-length': String(range.last - range.first + 1),
-            'content-range': `${RANGE_UNIT} ${range.first}-${range.last}/${size}`,
-          };
-    const status = range === undefined ? HttpStatus.Ok : HttpStatus.PartialContent;
-    if (req.method === HEAD) {
-      writeHeaders(res, status, { ...headers, ...partHeaders });
-      res.end();
-      return;
-    }
-    let body: Readable;
-    try {
-      body = await open(document, range);
-    } catch (error) {
-      if (error instanceof RouteError) {
-        sendRouteError(res, error);
-        return;
-      }
-      throw error;
-    }
-    writeHeaders(res, status, { ...headers, ...partHeaders });
-    try {
-      await pipeline(body, res);
-    } catch (error) {
-      const isClientGone = error instanceof Error && 'code' in error && error.code === PREMATURE_CLOSE;
-      if (isClientGone === false) {
-        console.error(`[download] ${document.id} broke off: ${errorMessage(error)}`);
-      }
-      res.destroy();
     }
   };
 }

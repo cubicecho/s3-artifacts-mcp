@@ -8,8 +8,9 @@ trailing slash, so tools can follow it to the code.
 
 ## Running pieces
 
-One container serves the app, the API, the content routes and the MCP endpoints. Share
-links and MCP upload URLs go straight to the bucket's public endpoint, past the server.
+One container serves the app, the API, the content routes, the artifact pages and the MCP
+endpoints. Share links and MCP upload URLs go straight to the bucket's public endpoint,
+past the server.
 
 ```mermaid
 flowchart LR
@@ -19,6 +20,7 @@ flowchart LR
   server -->|S3 API on endpoint| bucket[(Buckets)]
   agent -->|presigned PUT on public endpoint| bucket
   recipient[Link recipient] -->|presigned GET on public endpoint| bucket
+  reader[Artifact page reader] -->|/a/:id| server
   server -->|SMTP, optional| mail[Mail server]
   server <-->|registration, sign-in| oidc[OIDC providers]
 ```
@@ -95,6 +97,7 @@ and the vendored files it leaves alone).
 | `app/src/main.tsx` | The browser app |
 | `/graphql` | Every read and write the app makes (session) |
 | `/api/documents/:id/content` | A document's bytes: `PUT` streams in, `GET` streams out (`server/src/http/content.ts`) |
+| `/a/:id` | A ready document's artifact page, for anyone who has its id (`server/src/documents/artifact.ts`, mounted by `server/src/http/artifacts.ts`) |
 | `/api/auth/...` | The two legs of an OIDC sign-in (`server/src/http/sso.ts`) |
 | `/mcp/b/:slug` | One bucket's MCP endpoint (`server/src/mcp/endpoint.ts`) |
 | `/healthz` | `{ ok, version }`, 503 while Postgres is unreachable (`server/src/http/app.ts`, `server/src/http/health.ts`) |

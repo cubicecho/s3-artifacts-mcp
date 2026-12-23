@@ -1,0 +1,118 @@
+import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
+import express, { type ErrorRequestHandler, type Request, type Router } from 'express';
+import { ErrorCode } from '../core/errors.ts';
+import { HttpStatus } from '../core/wire.ts';
+import { RouteError, sendRouteError } from '../http/route-error.ts';
+import type { StorageRegistry } from '../storage/registry.ts';
+import { contentHeaders, createDocumentSender } from './download.ts';
+import { findReadyDocument } from './rows.ts';
+
+// `GET /a/:id`: a ready document at a link that never expires, streamed from its bucket through the
+// server. It opens for anyone who has the id, with no session, key or token. Every id that opens
+// nothing falls through to the one 404 in http/artifacts.ts, so none of them says why.
+
+/** Kept by the browser, but checked again on every load. */
+const REVALIDATE = 'no-cache';
+/** What marks a weak `ETag`, which `If-None-Match` compares as if it were strong. */
+const WEAK_PREFIX = /^W\//;
+/** The `If-None-Match` that every version matches. */
+const ANY_VERSION = '*';
+
+/** The refusal for a file its bucket will not give up, which tells an anonymous reader nothing about the bucket. */
+const UNREADABLE = new RouteError(HttpStatus.BadGateway, ErrorCode.StorageError, 'The file could not be read.');
+
+/** What the artifact route is built from. */
+export interface ArtifactRouteDeps {
+  db: DB;
+  /** Every bucket's storage. */
+  storage: StorageRegistry;
+}
+
+/**
+ * Says whether the reader's copy, named by `If-None-Match`, is the current one (RFC 9110, section 13.1.2).
+ *
+ * @param req - The request. Its `Cache-Control` is ignored: `fetch` sends `no-cache` beside every `If-None-Match`.
+ * @param etag - The document's `ETag`.
+ * @returns Whether a 304 answers the request.
+ */
+function isReadersCopyCurrent(req: Request, etag: string): boolean {
+  const named = req.headers['if-none-match']?.split(',').map((tag) => tag.trim().replace(WEAK_PREFIX, '')) ?? [];
+  return named.includes(etag) || named.includes(ANY_VERSION);
+}
+
+/**
+ * Picks the `Range` to honour. One guarded by an `If-Range` that names another version is dropped, so a resumed
+ * download never joins two versions (RFC 9110, section 13.1.5).
+ *
+ * @param req - The request.
+ * @param etag - The document's `ETag`, or null when it has none, which no `If-Range` matches.
+ * @returns The header, or undefined to send the whole file.
+ */
+function rangeFor(req: Request, etag: string | null): string | undefined {
+  const ifRange = req.headers['if-range'];
+  const isSameVersion = ifRange === undefined || ifRange === etag;
+  return isSameVersion ? req.headers.range : undefined;
+}
+
+/**
+ * Passes on an id whose percent-encoding cannot be read as one that names nothing.
+ *
+ * @param error - What a route threw; anything but a `URIError` is passed on as it is.
+ * @param _req - Unused.
+ * @param _res - Unused.
+ * @param next - Moves on to the 404, or to the error handler.
+ */
+const passMalformedId: ErrorRequestHandler = (error, _req, _res, next) => {
+  next(error instanceof URIError ? undefined : error);
+};
+
+/**
+ * Builds the routes under `/a`.
+ *
+ * @param deps - The database and the storage registry.
+ * @returns The router, which sees the path without `/a`.
+ *
+ * @remarks
+ * It leaves an id that opens nothing unanswered, for the 404 mounted after it.
+ */
+export function createArtifactRouter({ db, storage }: ArtifactRouteDeps): Router {
+  const send = createDocumentSender(storage);
+  const routes = express.Router();
+
+  // Express answers HEAD with the GET route too.
+  routes.get('/:id', async (req, res, next) => {
+    const document = await findReadyDocument(db, req.params.id);
+    if (document === null) {
+      next();
+      return;
+    }
+    // A scanned file has no checksum, so nothing names its version.
+    const etag = document.sha256 === null ? null : `"${document.sha256}"`;
+    const isUnchanged = etag !== null && isReadersCopyCurrent(req, etag);
+    if (isUnchanged) {
+      res.status(HttpStatus.NotModified).set({ etag, 'cache-control': REVALIDATE }).end();
+      return;
+    }
+    const headers = {
+      ...contentHeaders(document, false),
+      'cache-control': REVALIDATE,
+      ...(etag === null ? {} : { etag }),
+    };
+    try {
+      await send(req, res, { document, headers, range: rangeFor(req, etag) });
+    } catch (error) {
+      const isUnexpected = !(error instanceof RouteError);
+      if (isUnexpected) {
+        throw error;
+      }
+      const isMissing = error.status === HttpStatus.NotFound;
+      if (isMissing) {
+        next();
+        return;
+      }
+      sendRouteError(res, UNREADABLE);
+    }
+  });
+  routes.use(passMalformedId);
+  return routes;
+}
