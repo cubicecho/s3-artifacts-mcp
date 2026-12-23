@@ -66,6 +66,20 @@ describe('preflight', { timeout: SLOW_START_MS }, () => {
     ['open setup at a public address', { OPEN_SETUP: 'true', APP_URL: 'https://docs.example.com' }, /OPEN_SETUP/],
     ['SMTP_URL with no APP_URL', { SMTP_URL: 'smtp://mail.example.com' }, /SMTP_URL needs APP_URL/],
     ['an SMTP_URL that is not one', { SMTP_URL: 'mail', APP_URL: 'https://docs.example.com' }, /not a URL/],
+    ['an ARTIFACT_ORIGIN that is not a URL', { ARTIFACT_ORIGIN: 'pages.example.com' }, /ARTIFACT_ORIGIN must be/],
+    ['an ARTIFACT_ORIGIN with a path', { ARTIFACT_ORIGIN: 'https://pages.example.com/a' }, /ARTIFACT_ORIGIN must be/],
+    ['an ARTIFACT_ORIGIN with a query', { ARTIFACT_ORIGIN: 'https://pages.example.com?x' }, /ARTIFACT_ORIGIN must be/],
+    [
+      'an ARTIFACT_ORIGIN with credentials',
+      { ARTIFACT_ORIGIN: 'https://u:p@pages.example.com' },
+      /ARTIFACT_ORIGIN must be/,
+    ],
+    ['an ARTIFACT_ORIGIN of another scheme', { ARTIFACT_ORIGIN: 'ftp://pages.example.com' }, /ARTIFACT_ORIGIN must be/],
+    [
+      "an ARTIFACT_ORIGIN on the app's own host",
+      { ARTIFACT_ORIGIN: 'http://docs.example.com', APP_URL: 'https://docs.example.com' },
+      /another host or port than APP_URL/,
+    ],
   ])('refuses %s', (_label, overrides, message) => {
     const { status, stderr } = runPreflight(overrides);
     expect(status).toBe(1);
@@ -78,6 +92,11 @@ describe('preflight', { timeout: SLOW_START_MS }, () => {
       'a code beside open setup at a public address',
       { SETUP_CODE: 'x'.repeat(16), OPEN_SETUP: 'true', APP_URL: 'https://docs.example.com' },
     ],
+    ['an ARTIFACT_ORIGIN with a trailing slash', { ARTIFACT_ORIGIN: 'https://pages.example.com/' }],
+    [
+      "an ARTIFACT_ORIGIN on another port of the app's machine",
+      { ARTIFACT_ORIGIN: 'http://nas.local:3006', APP_URL: 'http://nas.local:3005' },
+    ],
     ['SMTP_URL with APP_URL', { SMTP_URL: 'smtps://u:p@mail.example.com:465', APP_URL: 'https://docs.example.com' }],
   ])('accepts %s', (_label, overrides) => {
     expect(runPreflight(overrides)).toEqual({ status: 0, stderr: '' });
@@ -89,5 +108,21 @@ describe('preflight', { timeout: SLOW_START_MS }, () => {
     expect(stderr).toContain(`${name} is no longer read`);
     expect(stderr).toContain('recover.ts');
     expect(runPreflight({ [name]: 'false' }).stderr).toBe('');
+  });
+});
+
+// Preflight is only worth anything if it runs before the db package, which throws a stack trace at import when
+// DATABASE_URL is missing. Each entry imports it first, followed by a blank line so Biome's import sort leaves it
+// there. This asserts the outcome rather than the position: the db package's top-level await happens to make its
+// throw asynchronous today, so preflight still wins from lower down, but nothing promises that.
+describe('each entry point', { timeout: SLOW_START_MS }, () => {
+  it.each(['index.ts', 'recover.ts'])('runs preflight before anything else in %s', (entry) => {
+    const script = fileURLToPath(new URL(`../../${entry}`, import.meta.url));
+    const env = { PATH: process.env.PATH ?? '' };
+
+    const { status, stderr } = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+
+    expect(status).toBe(1);
+    expect(stderr).toMatch(/^\[preflight\] DATABASE_URL is required/);
   });
 });

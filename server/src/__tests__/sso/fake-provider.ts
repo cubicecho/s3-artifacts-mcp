@@ -10,7 +10,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 export const SETUP_TOKEN = 'iat-good';
 export const CLIENT_ID = 's3-artifacts-mcp';
-const CLIENT_SECRET = 's3-artifacts-mcp-secret';
+export const CLIENT_SECRET = 's3-artifacts-mcp-secret';
 export const REGISTRATION_TOKEN = 'rat-1';
 
 /** Who the provider signs in. */

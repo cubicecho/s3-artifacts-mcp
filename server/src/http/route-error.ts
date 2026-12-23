@@ -2,8 +2,8 @@ import type { Response } from 'express';
 import type { ErrorCode } from '../core/errors.ts';
 import type { HttpStatus } from '../core/wire.ts';
 
-// How the REST routes under /api refuse: an HTTP status for the browser, and the same `ErrorCode`
-// vocabulary GraphQL answers with, so the client reads one set of codes everywhere.
+// How the plain HTTP routes (/api and /a) refuse, and how the content host refuses the app's paths:
+// an HTTP status for the browser, and the same `ErrorCode` vocabulary GraphQL answers with.
 
 /** One of the statuses in `HttpStatus`. */
 type Status = (typeof HttpStatus)[keyof typeof HttpStatus];

@@ -72,6 +72,7 @@ what is about the network.** Everything else is a setting in the UI.
 | `DATABASE_URL` | Settings live in the database. |
 | `BETTER_AUTH_SECRET` | Signs sessions, and derives the keys that seal bucket secrets and share URLs ([security](_agents/security.md#secrets) says what rotating it breaks). |
 | `APP_URL` (optional) | Magic-link and OIDC redirect URLs. |
+| `ARTIFACT_ORIGIN` (optional) | Network fact: the content host, where artifact pages are served and the app is not. |
 | `PORT` (optional) | Listening port. |
 | `TRUST_PROXY` (optional) | The sign-in throttle needs it before anyone is signed in. |
 | `SETUP_CODE`, `OPEN_SETUP` (optional) | Who may set up an instance that has no owner to ask. |
@@ -232,6 +233,19 @@ only file that opens a port, a connection or a signal handler. That split is
 what lets `http/app.test.ts` run the real app on a random port. There is no
 CORS ([security](_agents/security.md#never)). Later dependencies (the storage
 registry) go in through `createApp`, never as a module-level instance.
+
+**Artifact pages have a host of their own, and nothing else answers there**
+(`http/artifacts.ts`, [0024](_agents/decisions/0024-artifact-pages-on-their-own-host.md)). With `ARTIFACT_ORIGIN` set, `/a/*` is 404 on every other
+host, and every other path, `/healthz` included, is 404 on that one. Any host
+that isn't the content host is the app's, so LAN addresses and the image's
+healthcheck keep working. Rules that are easy to break:
+
+- **`mountArtifacts` comes before every other route in `createApp`**, just after
+  `trust proxy`. A route mounted above it answers on the content host too.
+- **`/a/*` never reaches the static handler**, on any host, with the variable set
+  or not: its fallback would answer with the app.
+- **The host is `req.host`**, so a forwarded one counts only from a hop
+  `TRUST_PROXY` allows. Compare it with `isHostOf`, which preflight uses too.
 
 **Boot waits, shutdown drains.** `prepareDatabase` runs before `migrate`: it waits for
 Postgres, creates a missing database, and refuses a server older than 18 with nothing changed.

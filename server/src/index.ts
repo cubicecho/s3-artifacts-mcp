@@ -12,6 +12,7 @@ import { hasOwner } from './auth/owner.ts';
 import {
   appUrl,
   authSecret,
+  configuredArtifactOrigin,
   databaseUrl,
   dbConnectTimeoutMs,
   isProduction,
@@ -85,6 +86,11 @@ const server = app.listen(PORT, LISTEN_HOST, () => {
   // the same wrong one that breaks their magic links.
   console.log(`[server] ready at ${appUrl()}`);
   console.log(`[server] GraphQL at ${appUrl()}/graphql`);
+  if (configuredArtifactOrigin() === null) {
+    console.warn(
+      "[server] ARTIFACT_ORIGIN is not set: artifact pages share the app's origin. Give them a host of their own before you expose this instance.",
+    );
+  }
   if (isUnowned) {
     console.log(`[setup] ${setupNotice(setupGate)}`);
   } else if (providers.length === 0 && sendsMagicLinks(auth) === false) {

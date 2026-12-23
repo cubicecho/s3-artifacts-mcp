@@ -26,7 +26,7 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['db/**/*.test.ts', 'server/**/*.test.ts', 'app/src/lib/**/*.test.ts'],
+          include: ['db/**/*.test.ts', 'server/**/*.test.ts', 'app/src/**/*.test.ts'],
           // Group 0 with `dom`, so both finish before the browser starts. Left to run
           // alongside it, PGlite loses: it builds a Postgres per test file, and sharing the
           // machine with a Chromium pushes those `beforeEach` hooks past their 10s timeout.

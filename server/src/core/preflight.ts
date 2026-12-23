@@ -2,7 +2,17 @@
 // token. Imported for its side effects as the very first import of index.ts, so
 // a misconfigured instance fails with a sentence rather than a stack trace.
 
-import { configuredAppUrl, DEV_SECRET, envFlag, openSetup, PLACEHOLDER_SECRET, setupCode, smtpUrl } from './config.ts';
+import {
+  configuredAppUrl,
+  configuredArtifactOrigin,
+  DEV_SECRET,
+  envFlag,
+  isHostOf,
+  openSetup,
+  PLACEHOLDER_SECRET,
+  setupCode,
+  smtpUrl,
+} from './config.ts';
 import { AUTH_DEFAULTS } from './defaults.ts';
 
 function fatal(message: string): never {
@@ -53,6 +63,23 @@ if (smtpUrl() !== null) {
       'SMTP_URL needs the optional package nodemailer, which is not installed. Run `npm install` without --omit=optional.',
     );
   });
+}
+
+const artifactOrigin = configuredArtifactOrigin();
+if (artifactOrigin !== null) {
+  const url = URL.parse(artifactOrigin);
+  const isWebUrl = url?.protocol === 'http:' || url?.protocol === 'https:';
+  // A path, a query or credentials would all show up in `href`.
+  const isBareOrigin = isWebUrl && url.href === `${url.origin}/`;
+  if (!isBareOrigin) {
+    fatal('ARTIFACT_ORIGIN must be an http or https origin with no path, such as https://artifacts.example.com.');
+  }
+  // The content host answers 404 for the app, which would lock the owner out.
+  const appHost = URL.parse(configuredAppUrl() ?? '')?.host;
+  const isAppHost = appHost !== undefined && isHostOf(artifactOrigin, appHost);
+  if (isAppHost) {
+    fatal('ARTIFACT_ORIGIN must have another host or port than APP_URL: the app is not served on it.');
+  }
 }
 
 for (const name of ['SECURE_LOCAL_NET', 'EXPOSE_MAGIC_LINK']) {

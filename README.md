@@ -359,6 +359,7 @@ share-link defaults, OIDC) is set in the app.
 | `DATABASE_URL` | — | **Required.** Postgres connection string. Postgres 18 or later. |
 | `BETTER_AUTH_SECRET` | — | **Required in production**, at least 32 characters (`openssl rand -hex 32`). Signs sessions, and derives the key that encrypts bucket secrets and share URLs. |
 | `APP_URL` | the request's own address | Where people reach the app. Sign-in links and the OIDC redirect URI are built from it. |
+| `ARTIFACT_ORIGIN` | the app's own address | The separate address artifact pages (`/a/…`) are served from, such as `https://artifacts.example.com`. The app answers 404 there. |
 | `PORT` | `3005` | Port the server listens on. |
 | `TRUST_PROXY` | `false` | Which proxy hops may set `X-Forwarded-For`: a hop count (`1`) or a subnet list. |
 | `SETUP_CODE` | one made up at each start, and logged | The code an instance with no owner is set up with. At least 16 characters. |
@@ -373,6 +374,13 @@ share-link defaults, OIDC) is set in the app.
   Behind a reverse proxy, set it to the address people type
   (`https://docs.example.com`). It has nothing to do with share links: see
   [Where share links and uploads go](#where-share-links-and-uploads-go).
+- **`ARTIFACT_ORIGIN`**: a second address for the same server, with nothing after
+  the host and port. Point another DNS name at it, or on a LAN publish a second
+  port (`3006:3005`) and use `http://<host>:3006`. With it set, `/a/…` answers
+  only there and everything else answers only on the app's other addresses, so
+  it can't have the same host and port as `APP_URL`. A reverse proxy must pass on
+  the host people typed, with its port when that isn't the default (nginx:
+  `proxy_set_header Host $http_host`). Unset, the server logs a warning at start.
 - **`TRUST_PROXY`**: the sign-in throttle counts attempts by client address.
   With a reverse proxy in front and this left `false`, every visitor shares the
   proxy's address and its budget; set it to the number of proxies (usually `1`).
@@ -462,6 +470,8 @@ are untouched.
 
 - **Put it behind a reverse proxy with TLS**, set `APP_URL` to its address and
   `TRUST_PROXY` to the number of proxies in front.
+- **Give artifact pages a host of their own** with `ARTIFACT_ORIGIN`, so a page
+  an agent wrote never runs on the app's origin.
 - **Set it up before it is reachable**, or with a `SETUP_CODE` and without
   `OPEN_SETUP`. An empty database is a new instance, so resetting it opens setup
   again.

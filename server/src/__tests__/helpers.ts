@@ -1,3 +1,4 @@
+import type { Server } from 'node:http';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { relations } from '@cubicecho/s3-artifacts-mcp-db/relations';
 import * as dbSchema from '@cubicecho/s3-artifacts-mcp-db/schema';
@@ -7,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { pushSchema } from 'drizzle-kit/api-postgres';
 import { getTableName, is, sql, Table } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
+import type { Express } from 'express';
 import { type ExecutionResult, graphql } from 'graphql';
 import { ensureAppSettings } from '../app-settings/app-settings.ts';
 import { type Auth, createAuth } from '../auth/better-auth.ts';
@@ -247,6 +249,34 @@ export function createTestStorageDeps(db: TestDb): TestStorageDeps {
     fetch: backend.fetch,
     backend,
   };
+}
+
+/**
+ * Starts an app on a free loopback port.
+ *
+ * @param app - The app.
+ * @returns The listening server.
+ */
+export function listen(app: Express): Promise<Server> {
+  return new Promise((resolve) => {
+    const server = app.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+/**
+ * Reads the port a server was given.
+ *
+ * @param server - A listening server.
+ * @returns The port.
+ * @throws If the server is not listening on a TCP port.
+ */
+export function portOf(server: Server): number {
+  const address = server.address();
+  const hasNoPort = address === null || typeof address === 'string';
+  if (hasNoPort) {
+    throw new Error('expected the test server to listen on a TCP port');
+  }
+  return address.port;
 }
 
 export function createClient(db: TestDb, userId: string | null, options: ClientOptions = {}): TestClient {

@@ -50,7 +50,7 @@ One phrase per folder: the concept it holds.
 | `app/src/lib/` | Hooks and helpers that are not components: Apollo, auth, the `Library` query, filters, uploads, share links, tags, settings tabs, ids |
 | `server/src/` | `server/src/index.ts` (boot) and `server/src/recover.ts` (the recovery command) |
 | `server/src/core/` | What belongs to no one concept: config, preflight, defaults, errors, validation, context, secrets, the limiter |
-| `server/src/http/` | The Express app (`createApp`), health, shutdown, the content and OIDC routes, forwarded headers |
+| `server/src/http/` | The Express app (`createApp`), health, shutdown, the content and OIDC routes, the artifact pages and their own host, forwarded headers |
 | `server/src/graphql/` | Building the schema from Drizzle: tenancy (scopes), naming, the handler, the SDL printer |
 | `server/src/auth/` | better-auth, the owner gate, sign-in throttle, email, recovery, the auth resolvers |
 | `server/src/sso/` | The GraphQL for pairing OIDC providers |

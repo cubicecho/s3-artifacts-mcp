@@ -4,13 +4,14 @@ import type { McpHostHandler } from '@cubicecho/server-kit/mcp';
 import type { RateLimiter } from '@cubicecho/server-kit/rate-limit';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth/better-auth.ts';
-import { trustProxy } from '../core/config.ts';
+import { configuredArtifactOrigin, trustProxy } from '../core/config.ts';
 import type { SecretBox } from '../core/secrets.ts';
 import { HttpStatus } from '../core/wire.ts';
 import type { DocumentMover } from '../documents/mover.ts';
 import { createGraphQLHandler } from '../graphql/handler.ts';
 import { createMcpDoor, mountMcp } from '../mcp/endpoint.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
+import { mountArtifacts } from './artifacts.ts';
 import { mountContent } from './content.ts';
 import { checkHealth } from './health.ts';
 import { mountSso } from './sso.ts';
@@ -49,6 +50,8 @@ export function createApp({ staticDir, fetch: fetchUrl = fetch, mcp = createMcpD
   const app = express();
   // Which proxy hops may set X-Forwarded-For. `req.ip` feeds the sign-in throttle.
   app.set('trust proxy', trustProxy());
+  // First of all the routes: it keeps every one below off the content host.
+  mountArtifacts(app, { origin: configuredArtifactOrigin(), routes: express.Router() });
   const graphql = createGraphQLHandler({ ...deps, fetch: fetchUrl });
 
   // `all` rather than `use`: a mounted `use` strips the path from req.url, and
