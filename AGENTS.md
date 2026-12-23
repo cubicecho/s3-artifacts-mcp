@@ -345,15 +345,30 @@ client gone) aborts the multipart upload and deletes the object and the row.
 The sweeper (`documents/sweep.ts`, started only in `index.ts`) drops pending
 rows idle past `UPLOAD_DEFAULTS.pendingTtlMinutes`, and any object at their
 key, which is also how an MCP `create_upload` that never completes is cleaned
-up. Making a row ready is `markReady` and restarting its sweep clock is
+up. Making a row ready is `markReady` (`documents/versions.ts`) and restarting its sweep clock is
 `claimPending` (`documents/rows.ts`), for the PUT route and MCP alike. Lists show `ready` only.
-Object keys are `<uuid>-<ascii filename>` at the bucket's top level. The size
+Object keys are `<uuid>-v<n>-<ascii filename>` at the bucket's top level. The size
 limit is the owner's `app_settings.max_upload_bytes`, read by both
 `createDocumentUpload` and the PUT (a limit lowered in between refuses the PUT
 with 413), and never past `UPLOAD_DEFAULTS.maxUploadBytes`
 ([constraints](_agents/constraints.md#fixed)). The upload panel reads the
 limit from the server (`lib/upload-limit.ts`); don't write a number into the
 app.
+
+**A document has versions, and its own columns copy the live one**
+([0025](_agents/decisions/0025-documents-have-versions.md)). `document_versions` holds each version's key, size, type and
+hash; `documents.live_version_id` names the one served, null exactly while the
+document is pending. Rules that are easy to break:
+
+- **`documents.object_key`, `size`, `sha256` and `content_type` are written only
+  with the live version's row, in one transaction** (`documents/versions.ts`, and
+  the mover's `switchOver` and `switchBack`), the document's row first. Readers use
+  the document's columns and need no join.
+- **Every document gets its version 1 as it is made**, through `insertDocuments`.
+  Never insert into `documents` directly; tests use `insertDocument` in `helpers.ts`.
+- **What acts on a document's objects acts on every version's**: a re-key, a
+  delete, a link's state and the keys a scan passes over. A move takes only a
+  document with one version, CONFLICT otherwise.
 
 **`app_settings` is one row per account, unique and scoped by `user_id`.** It is
 "the instance's settings" only because there is one owner; it has a `scope`
@@ -384,19 +399,20 @@ the bucket, not this database, decides whether one opens.**
   `ShareLink.url` for the owner, which answers null (not an error) once
   `BETTER_AUTH_SECRET` has changed.
 - `ShareLink.state` is worked out, never stored: **revoked** when the link's
-  `object_key` is no longer the document's, else **expired** past
-  `expires_at`, else **active**. Revoked wins, so a revoked link never turns
+  `object_key` is no longer any version's of its document, else **expired** past
+  `expires_at`, else **active**. Another version going live revokes nothing. Revoked wins, so a revoked link never turns
   "expired" later.
 - `deleteShareLink` removes the row only. The URL keeps working until it
   expires, and the UI calls it "Remove from list" and says so.
 - **Revoking means the object leaves its key: `rekeyDocument`, or a move to another bucket.** A re-key's order matters
-  (`documents/rekey.ts`): copy to `objectKeyFor(newUuid, filename)`, then move
+  (`documents/rekey.ts`): copy to `objectKeyFor(newUuid, number, filename)`, then move
   the row (guarded on the old key, so a racing re-key or delete answers
   CONFLICT and the copy is deleted), then delete the old object. Copy first so
   the row never names an empty key; the delete last. If the bucket refuses that
   delete the old links still work, so the move is undone (row back to the old
-  key, copy deleted) and STORAGE_ERROR says nothing was revoked: a link shown as
-  revoked must really be dead. A scanned file leaves the owner's key for an
+  key, copy deleted) and STORAGE_ERROR says so: a link shown as
+  revoked must really be dead. Every version is re-keyed this way, one at a time, the live one
+  first; when a later one fails, the message says some links were already revoked. A scanned file leaves the owner's key for an
   app-made one, and the confirm says so. Copies past `COPY_DEFAULTS.maxSingleCopyBytes`
   go in parts ([constraints](_agents/constraints.md#fixed)).
 - Rotating a bucket's access key kills every link signed with it; the bucket
@@ -413,7 +429,7 @@ Rules that are easy to break:
   is deleted, and a move whose document had switched is finished.
 - **The order is the re-key's**: copy, switch the row, delete the old object,
   and go back if that delete is refused, since the old links still work. The
-  switch changes the move and the document in one transaction, guarded on the
+  switch changes the move, the document and its version in one transaction, guarded on the
   move's state and the document's old bucket and key, so a re-key or a delete
   meanwhile fails the move and the copy is dropped.
 - **Bytes always stream through the server**, even within one account, and must
@@ -430,7 +446,7 @@ Rules that are easy to break:
 
 **A scan makes the files already in a bucket documents, where they are.**
 `scanBucket` (`documents/scan.ts`) lists the bucket a page at a time and adds
-a `ready` row for each key no document has: filename is the key's last
+a `ready` row for each key no document has a version at: filename is the key's last
 segment, title the key without its extension, type guessed by `mrmime`, no
 sha256. It never reads, moves or renames an object. Folder markers (`…/`) and
 the bucket test's probe are passed over; a key with control characters or a

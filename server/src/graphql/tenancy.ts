@@ -23,6 +23,7 @@ export const USER_OWNED_TABLES = [
   'documentMoves',
   'documents',
   'documentTags',
+  'documentVersions',
   'shareLinks',
   'tags',
 ] as const;
@@ -41,6 +42,7 @@ export const scope: NonNullable<BuildSchemaConfig['scope']> = {
   buckets: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   documents: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   documentMoves: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
+  documentVersions: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   shareLinks: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   tags: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   // A link carries its owner's id, so `Document.tags` and a tag filter pass only through the caller's own links.
@@ -56,6 +58,7 @@ export const contextValues: NonNullable<BuildSchemaConfig['contextValues']> = {
   buckets: { userId: (context) => requireAuth(context) },
   documents: { userId: (context) => requireAuth(context) },
   documentMoves: { userId: (context) => requireAuth(context) },
+  documentVersions: { userId: (context) => requireAuth(context) },
   shareLinks: { userId: (context) => requireAuth(context) },
   tags: { userId: (context) => requireAuth(context) },
   documentTags: { userId: (context) => requireAuth(context) },

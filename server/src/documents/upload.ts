@@ -10,7 +10,8 @@ import { RouteError, sendRouteError } from '../http/route-error.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import { describeStorageError, type Storage } from '../storage/storage.ts';
 import { openBucketStorage } from './bucket-storage.ts';
-import { claimPending, DOCUMENT_NOT_FOUND, deletePendingRow, findOwnedDocument, markReady } from './rows.ts';
+import { claimPending, DOCUMENT_NOT_FOUND, deletePendingRow, findOwnedDocument } from './rows.ts';
+import { markReady } from './versions.ts';
 
 // `PUT /api/documents/:id/content`: a pending document's bytes, streamed from the browser through
 // the server into its bucket (D4), hashed and counted on the way. The body must be exactly the
@@ -146,8 +147,8 @@ export function createUploadHandler({ db, storage: registry }: UploadRouteDeps) 
       );
     }
     const sha256 = meter.sha256();
-    const isReady = await markReady(db, document.id, sha256);
-    if (isReady === false) {
+    const ready = await markReady(db, document.id, sha256);
+    if (ready === null) {
       // Deleted while it was uploading, by its owner or by the sweeper. The object goes too.
       throw new RouteError(HttpStatus.NotFound, ErrorCode.NotFound, DOCUMENT_NOT_FOUND);
     }

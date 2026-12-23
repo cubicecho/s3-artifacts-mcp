@@ -1,5 +1,10 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { type Bucket, type Document, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import {
+  type Bucket,
+  type Document,
+  DocumentStatus,
+  type DocumentVersionCreator,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { z } from 'zod';
 import { describeBytes, readAppSettings, uploadLimitOf } from '../app-settings/app-settings.ts';
 import { ownBucket } from '../buckets/resolvers.ts';
@@ -9,6 +14,7 @@ import { badInput, requireAuth } from '../core/errors.ts';
 import { SecretPurpose } from '../core/secrets.ts';
 import { parseOrThrow } from '../core/validation.ts';
 import { objectKeyFor } from './keys.ts';
+import { FIRST_VERSION, insertDocuments } from './versions.ts';
 
 // How a document comes into being: a `pending_upload` row in a bucket the caller names, made before
 // its bytes exist. The bytes then arrive through `PUT /api/documents/:id/content` (upload.ts), which
@@ -113,33 +119,41 @@ export async function reachableBucket(ctx: Context, bucketId: string, doing: str
 }
 
 /**
- * Inserts a `pending_upload` row for a file about to be sent.
+ * Inserts a `pending_upload` row, with its version 1, for a file about to be sent.
  *
  * @param ctx - The request.
  * @param input - The bucket, filename, type and size, as sent.
+ * @param createdBy - Who is uploading it: the owner in the app, or an MCP client.
  * @returns The row. Its bytes go to `PUT /api/documents/<id>/content`.
  * @throws BAD_USER_INPUT for a bad filename or type, an empty file, one over the owner's upload limit, or a bucket whose secret
  *   is unreadable; NOT_FOUND for a bucket that is missing or someone else's.
  */
-export async function createPendingDocument(ctx: Context, input: DocumentUploadInput): Promise<Document> {
+export async function createPendingDocument(
+  ctx: Context,
+  input: DocumentUploadInput,
+  createdBy: DocumentVersionCreator,
+): Promise<Document> {
   const userId = requireAuth(ctx);
   const limit = uploadLimitOf(await readAppSettings(ctx.db, userId));
   const { filename, contentType, size } = parseOrThrow(uploadSchema(limit), input);
   const bucket = await reachableBucket(ctx, input.bucketId, 'uploaded to');
   const id = randomUUIDv7();
-  const [row] = await ctx.db
-    .insert(documents)
-    .values({
-      id,
-      userId,
-      bucketId: bucket.id,
-      title: titleFromFilename(filename),
-      filename,
-      objectKey: objectKeyFor(id, filename),
-      contentType,
-      size,
-      status: DocumentStatus.PendingUpload,
-    })
-    .returning();
+  const [row] = await insertDocuments(
+    ctx.db,
+    [
+      {
+        id,
+        userId,
+        bucketId: bucket.id,
+        title: titleFromFilename(filename),
+        filename,
+        objectKey: objectKeyFor(id, FIRST_VERSION, filename),
+        contentType,
+        size,
+        status: DocumentStatus.PendingUpload,
+      },
+    ],
+    createdBy,
+  );
   return row;
 }

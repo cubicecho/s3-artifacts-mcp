@@ -9,6 +9,7 @@ const TABLE_DOCS: Readonly<Record<string, string>> = Object.freeze({
   buckets:
     'A bucket on an S3-compatible service, with its own endpoint, region and credentials. Its secret is never returned.',
   documents: 'A file uploaded through the app into one of the owner’s buckets.',
+  documentVersions: 'One set of bytes a document has had. Every document has a version 1, and serves its live version.',
   documentMoves:
     'A document on its way to another of the owner’s buckets, or a move that failed. A finished move has none.',
   shareLinks:
@@ -39,12 +40,25 @@ const COLUMN_DOCS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     filename:
       'The name the file was uploaded as, or the last segment of a scanned file’s key: what a download saves it as.',
     objectKey:
-      'Where the bytes are in the bucket: `<objectId>-<safe filename>` at its top level for an upload, or wherever a scanned file already was.',
+      'Where the live version’s bytes are in the bucket: `<objectId>-v<number>-<safe filename>` at its top level for an upload, or wherever a scanned file already was.',
     contentType: 'The MIME type the document is served as.',
-    size: 'The file’s length in bytes.',
+    size: 'The live version’s length in bytes.',
     sha256:
       'The SHA-256 of the bytes, in hex. Null until the upload has finished, and for a scanned file, whose bytes were never read.',
     status: '`pending_upload` while its bytes are on their way, `ready` once they are in the bucket.',
+    liveVersionId: 'The version the document serves. Null while its bytes are on their way.',
+  }),
+  documentVersions: Object.freeze({
+    documentId: 'The document.',
+    number: 'Which version it is, counting from 1 within the document.',
+    objectKey:
+      'Where the version’s bytes are in the document’s bucket: `<objectId>-v<number>-<safe filename>` at its top level for an upload, or wherever a scanned file already was.',
+    size: 'The version’s length in bytes.',
+    sha256:
+      'The SHA-256 of the version’s bytes, in hex. Null until the upload has finished, and for a scanned file, whose bytes were never read.',
+    contentType: 'The MIME type the version is served as.',
+    label: 'What the version was called, to tell it apart. Null for none.',
+    createdBy: '`owner` for a version added in the app, `mcp` for one an MCP client added.',
   }),
   documentMoves: Object.freeze({
     documentId: 'The document. Null once it has been deleted.',
@@ -61,7 +75,7 @@ const COLUMN_DOCS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     documentId: 'The document the link opens.',
     label: 'What the owner called the link, to tell it apart. Null for none.',
     permission: '`view` asks the browser to show the file, `download` to save it. Neither stops a copy being kept.',
-    objectKey: 'The key the link was signed for. Once the document’s own key differs, the link is revoked.',
+    objectKey: 'The key the link was signed for. Once no version of the document is at it, the link is revoked.',
     expiresAt: 'When the bucket stops accepting the link: at most 7 days after it was made.',
     createdBy: '`owner` for a link made in the app, `mcp` for one an MCP client made.',
   }),

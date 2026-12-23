@@ -1,8 +1,7 @@
-import { DocumentStatus, documents, type NewDocument } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { DocumentStatus, documents, documentVersions, type NewDocument } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';
-import { objectKeyFor } from '../../documents/keys.ts';
 import { sweepPendingUploads } from '../../documents/sweep.ts';
 import {
   closeTestDb,
@@ -11,6 +10,7 @@ import {
   createTestStorageDeps,
   createUser,
   insertBucket,
+  insertDocument,
   resetTestDb,
   type TestDb,
   type TestStorageDeps,
@@ -55,26 +55,16 @@ describe('sweepPendingUploads', () => {
    * @param [overrides] - Columns to change.
    * @returns Its id and key.
    */
-  async function documentFrom(minutes: number, overrides: Partial<NewDocument> = {}) {
-    const id = crypto.randomUUID();
-    const [row] = await db
-      .insert(documents)
-      .values({
-        id,
-        userId: owner,
-        bucketId,
-        title: 'a',
-        filename: 'a.txt',
-        objectKey: objectKeyFor(id, 'a.txt'),
-        contentType: 'text/plain',
-        size: 1,
-        status: DocumentStatus.PendingUpload,
-        createdAt: minutesAgo(minutes),
-        updatedAt: minutesAgo(minutes),
-        ...overrides,
-      })
-      .returning();
-    return row;
+  function documentFrom(minutes: number, overrides: Partial<NewDocument> = {}) {
+    return insertDocument(db, {
+      userId: owner,
+      bucketId,
+      size: 1,
+      status: DocumentStatus.PendingUpload,
+      createdAt: minutesAgo(minutes),
+      updatedAt: minutesAgo(minutes),
+      ...overrides,
+    });
   }
 
   const remainingIds = async (): Promise<string[]> =>
@@ -89,6 +79,7 @@ describe('sweepPendingUploads', () => {
 
     expect(await sweepPendingUploads({ db, storage: deps.storage }, {}, NOW)).toBe(1);
     expect(await remainingIds()).toEqual([fresh.id, old.id].sort());
+    expect(await db.select().from(documentVersions)).toHaveLength(2);
     expect(bucket.objects.has(stale.objectKey)).toBe(false);
   });
 

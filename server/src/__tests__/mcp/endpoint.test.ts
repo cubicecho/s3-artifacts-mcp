@@ -19,7 +19,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { Auth } from '../../auth/better-auth.ts';
 import { HTTP_DEFAULTS, MCP_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { HttpStatus, MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';
-import { objectKeyFor } from '../../documents/keys.ts';
 import { sweepPendingUploads } from '../../documents/sweep.ts';
 import { createApp } from '../../http/app.ts';
 import { BUCKET_READ_ONLY, NO_SUCH_DOCUMENT } from '../../mcp/access.ts';
@@ -32,7 +31,9 @@ import {
   createTestDb,
   createTestStorageDeps,
   createUser,
+  expectLiveVersionCopied,
   insertBucket,
+  insertDocument,
   type TestDb,
   type TestStorageDeps,
 } from '../helpers.ts';
@@ -95,24 +96,9 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
     values: Partial<NewDocument> & { filename: string },
     body: Buffer | string = 'hello',
   ) {
-    const id = crypto.randomUUID();
     const bytes = Buffer.from(body);
-    const contentType = values.contentType ?? 'text/plain';
-    const [row] = await db
-      .insert(documents)
-      .values({
-        id,
-        userId: owner,
-        bucketId,
-        title: values.filename.replace(/\.[^.]+$/, ''),
-        objectKey: objectKeyFor(id, values.filename),
-        contentType,
-        size: bytes.length,
-        status: DocumentStatus.Ready,
-        ...values,
-      })
-      .returning();
-    deps.backend.bucket(bucketName).objects.set(row.objectKey, { body: bytes, contentType });
+    const row = await insertDocument(db, { userId: owner, bucketId, size: bytes.length, ...values });
+    deps.backend.bucket(bucketName).objects.set(row.objectKey, { body: bytes, contentType: row.contentType });
     return row;
   }
 
@@ -585,7 +571,9 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
         text: '{}',
       });
       expect(result.shareLink).toBeUndefined();
-      expect((result.document as { contentType: string }).contentType).toBe('application/json; charset=utf-8');
+      const document = result.document as { id: string; contentType: string };
+      expect(document.contentType).toBe('application/json; charset=utf-8');
+      expect(await expectLiveVersionCopied(db, document.id)).toMatchObject([{ number: 1, createdBy: 'mcp' }]);
     });
 
     it('refuses text past the inline limit, and an expiry past seven days, storing nothing', async () => {
@@ -661,6 +649,8 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       const opened = await deps.fetch(link.url);
       expect(Buffer.from(await opened.arrayBuffer()).equals(bytes)).toBe(true);
       expect(opened.headers.get('content-disposition')).toMatch(/^attachment; filename="chart.png"/);
+
+      expect(await expectLiveVersionCopied(db, String(started.id))).toMatchObject([{ number: 1, createdBy: 'mcp' }]);
 
       // Again: the same document, nothing changed.
       const again = await ok(client, 'complete_upload', { id: started.id });

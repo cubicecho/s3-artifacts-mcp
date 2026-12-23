@@ -74,15 +74,16 @@ Whether there is an owner is `server/src/auth/owner.ts::hasOwner`.
 ```mermaid
 stateDiagram-v2
   [*] --> pending_upload: createDocumentUpload, upload_document or create_upload
-  [*] --> ready: scanBucket finds an object no document has
+  [*] --> ready: scanBucket finds an object no document has a version at
   pending_upload --> ready: the bytes arrive, exactly the declared size
   pending_upload --> [*]: short, long or failed body, or swept when idle too long
   ready --> ready: rename, re-key, move, tag
-  ready --> [*]: deleteDocument (row and object), or the bucket's documents forgotten
+  ready --> [*]: deleteDocument (row and every version's object), or the bucket's documents forgotten
 ```
 
-Only `ready` documents are listed, shared or moved. Becoming ready is
-`server/src/documents/rows.ts::markReady`, guarded on `pending_upload`; restarting the
+Only `ready` documents are listed, shared or moved. A document is made with its version 1,
+which goes live as it becomes ready. Becoming ready is
+`server/src/documents/versions.ts::markReady`, guarded on `pending_upload`; restarting the
 sweep clock is `server/src/documents/rows.ts::claimPending`; the sweep is
 `server/src/documents/sweep.ts::sweepPendingUploads`.
 
@@ -113,13 +114,13 @@ and on a timer.
 stateDiagram-v2
   [*] --> active: createShareLink or an MCP share
   active --> expired: past expires_at
-  active --> revoked: the document leaves the key the link was signed for
-  expired --> revoked: the document leaves the key
+  active --> revoked: no version is at the key the link was signed for any more
+  expired --> revoked: no version is at the key any more
   active --> [*]: deleteShareLink (row only; the URL still works)
 ```
 
 The state is worked out, never stored: `server/src/share-links/state.ts::shareLinkState`.
-Revoked wins over expired.
+Revoked wins over expired. Another version going live revokes nothing.
 
 ### API key
 
@@ -133,12 +134,16 @@ expiry; used by agents until it expires or is revoked (`revokeApiKey`), both in
 |---|---|
 | While the instance has an owner, the system shall refuse to create any other user. | `server/src/auth/owner.ts::refuseSecondUser`, from `databaseHooks.user.create.before` in `server/src/auth/better-auth.ts::createAuth` |
 | The system shall scope every generated read to the caller's own rows. | `server/src/graphql/tenancy.ts::scope`, held to every table by `server/src/__tests__/graphql/tenancy.test.ts` |
-| A document shall become `ready` only when its stored bytes are exactly its declared size. | `server/src/documents/upload.ts::createUploadHandler`, `server/src/mcp/uploads.ts::completeUpload`, then `server/src/documents/rows.ts::markReady` |
+| A document shall become `ready` only when its stored bytes are exactly its declared size. | `server/src/documents/upload.ts::createUploadHandler`, `server/src/mcp/uploads.ts::completeUpload`, then `server/src/documents/versions.ts::markReady` |
 | No two documents shall name the same object in one bucket. | `uq_documents_bucket_object_key` in `db/src/models/documents.ts` |
+| The system shall refuse to delete a live version by itself. | The `live_version_id` foreign key in `db/src/models/documents.ts` |
+| A ready document's key, size, type and hash shall be its live version's. | `server/src/documents/versions.ts`, and `switchOver` and `switchBack` in `server/src/documents/mover.ts::createDocumentMover` |
+| A document with more than one version shall not be moved to another bucket. | `server/src/documents/move.ts::moveDocument`, and `switchOver` in `server/src/documents/mover.ts::createDocumentMover` |
+| No document shall have two versions with the same number. | `uq_document_versions_document_id_number` in `db/src/models/document-versions.ts` |
 | No two buckets on the instance shall share a slug. | `uq_buckets_slug` in `db/src/models/buckets.ts` |
 | No owner shall have two tags whose names differ only in case. | `uq_tags_user_name` in `db/src/models/tags.ts`, checked first by `server/src/tags/names.ts::createTagRow` |
-| When a document leaves the key a share link was signed for, the system shall report that link revoked, whatever its expiry. | `server/src/share-links/state.ts::shareLinkState` |
-| When a re-key or move cannot delete the old object, the system shall put the document back on it, so no link reported revoked still opens. | `server/src/documents/rekey.ts::rekeyDocument`, `server/src/documents/mover.ts::createDocumentMover` |
+| When no version of a document is at the key a share link was signed for, the system shall report that link revoked, whatever its expiry. | `server/src/share-links/state.ts::shareLinkState` |
+| When a re-key or move cannot delete the old object, the system shall put the version back on it, so no link reported revoked still opens. | `server/src/documents/rekey.ts::rekeyDocument`, `server/src/documents/mover.ts::createDocumentMover` |
 | An MCP tool shall read only documents in its endpoint's bucket. | `inBucket` in `server/src/mcp/access.ts` |
 | An API key shall reach no bucket outside its limit, and an unreadable limit shall reach none. | `server/src/api-keys/bucket-limit.ts::parseBucketLimit`, `server/src/api-keys/bucket-limit.ts::reachesBucket` |
 | The system shall never store or return a bucket secret or share URL in the clear. | `server/src/core/secrets.ts::createSecretBox`, and the columns excluded in `server/src/graphql/build-schema.ts` |
@@ -223,6 +228,18 @@ renamed. Owner: `server/src/documents/scan.ts::scanBucket`.
 A file in one of the owner's buckets, with its title, filename, type, size and tags.
 Owner: `db/src/models/documents.ts::documents`.
 
+#### Version (number)
+
+One set of bytes a document has had, numbered from 1 within the document. Every document
+has a version 1. Owner: `db/src/models/document-versions.ts::documentVersions`.
+
+#### Live version
+
+The version a document serves: what the app shows, a new share link opens and an agent
+reads. A pending document has none yet. Owner: `documents.live_version_id`; the
+document's own key, size, type and hash are a copy of its live version's
+(`server/src/documents/versions.ts`).
+
 #### Pending and ready
 
 A pending document is one whose bytes have not all arrived; it is not listed and is
@@ -231,18 +248,18 @@ cleaned up if they never do. A ready one is in its bucket and usable. Owner:
 
 #### Object key
 
-Where a document's bytes sit in its bucket. An uploaded file gets a fresh id and its
-filename; a scanned one keeps the key it was found at. Owner:
+Where a version's bytes sit in its document's bucket. An uploaded file gets a fresh id, its
+version's number and its filename; a scanned one keeps the key it was found at. Owner:
 `server/src/documents/keys.ts`.
 
 #### Re-key (revoke all links)
 
-Moving a document's bytes to a new key in the same bucket, which kills every share link
+Moving the bytes of every version of a document to new keys in the same bucket, which kills every share link
 made for it. Owner: `server/src/documents/rekey.ts::rekeyDocument`.
 
 #### Move
 
-Sending a document to another bucket. It runs in the background, and like a re-key it
+Sending a document, which must have only one version, to another bucket. It runs in the background, and like a re-key it
 kills the document's links. Owner: `server/src/documents/move.ts::moveDocument`,
 `db/src/models/document-moves.ts::documentMoves`.
 
@@ -256,7 +273,8 @@ across every bucket. Owner: `db/src/models/tags.ts::tags`,
 
 #### Share link
 
-A link anyone can open, until it expires, to view or download one document, served
+A link anyone can open, until it expires, to view or download one document, in the version
+that was live when the link was made, served
 straight from its bucket. Owner: `db/src/models/share-links.ts::shareLinks`,
 `server/src/share-links/create.ts::createShareLink`.
 
@@ -272,8 +290,8 @@ S3 allows). Owner: `server/src/share-links/expiry.ts`.
 
 #### Link state (active, expired, revoked)
 
-Whether a share link still opens. Revoked means its document has left the key it was made
-for. Owner: `server/src/share-links/state.ts::ShareLinkState`.
+Whether a share link still opens. Revoked means no version of its document is at the key it
+was made for. Owner: `server/src/share-links/state.ts::ShareLinkState`.
 
 #### Artifact page
 
