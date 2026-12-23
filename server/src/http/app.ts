@@ -7,6 +7,7 @@ import type { Auth } from '../auth/better-auth.ts';
 import { configuredArtifactOrigin, trustProxy } from '../core/config.ts';
 import type { SecretBox } from '../core/secrets.ts';
 import { HttpStatus } from '../core/wire.ts';
+import { createArtifactRouter } from '../documents/artifact.ts';
 import type { DocumentMover } from '../documents/mover.ts';
 import { createGraphQLHandler } from '../graphql/handler.ts';
 import { createMcpDoor, mountMcp } from '../mcp/endpoint.ts';
@@ -51,7 +52,7 @@ export function createApp({ staticDir, fetch: fetchUrl = fetch, mcp = createMcpD
   // Which proxy hops may set X-Forwarded-For. `req.ip` feeds the sign-in throttle.
   app.set('trust proxy', trustProxy());
   // First of all the routes: it keeps every one below off the content host.
-  mountArtifacts(app, { origin: configuredArtifactOrigin(), routes: express.Router() });
+  mountArtifacts(app, { origin: configuredArtifactOrigin(), routes: createArtifactRouter(deps) });
   const graphql = createGraphQLHandler({ ...deps, fetch: fetchUrl });
 
   // `all` rather than `use`: a mounted `use` strips the path from req.url, and
