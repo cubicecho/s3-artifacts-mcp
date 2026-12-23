@@ -64,7 +64,7 @@ One phrase per folder: the concept it holds.
 | `server/src/mcp/` | The per-bucket MCP endpoint, its bucket scope (`access`), tools and uploads |
 | `server/src/__tests__/` | Server tests, in the same folders as `server/src/`; `helpers.ts` and the in-memory storage at its root |
 | `db/src/` | The connection (`db/src/index.ts`), `db/src/schema.ts`, `db/src/relations.ts` (drives the GraphQL schema), `db/src/migrate.ts`, `db/src/defaults.ts` |
-| `db/src/models/` | One file per table group: auth, users, sso-providers, buckets, documents, document-moves, share-links, app-settings, tags, document-tags |
+| `db/src/models/` | One file per table group: auth, users, sso-providers, buckets, documents, document-versions, document-moves, share-links, app-settings, tags, document-tags |
 | `db/src/__tests__/` | Tests of the db package itself |
 | `db/drizzle/` | The migrations, one folder each |
 | `.github/workflows/` | `ci.yml` (check, postgres, integration, boot) and `release.yml` (semantic-release, GHCR) |

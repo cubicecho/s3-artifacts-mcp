@@ -130,6 +130,8 @@ expiry; used by agents until it expires or is revoked (`revokeApiKey`), both in
 | The system shall scope every generated read to the caller's own rows. | `server/src/graphql/tenancy.ts::scope`, held to every table by `server/src/__tests__/graphql/tenancy.test.ts` |
 | A document shall become `ready` only when its stored bytes are exactly its declared size. | `server/src/documents/upload.ts::createUploadHandler`, `server/src/mcp/uploads.ts::completeUpload`, then `server/src/documents/rows.ts::markReady` |
 | No two documents shall name the same object in one bucket. | `uq_documents_bucket_object_key` in `db/src/models/documents.ts` |
+| The system shall refuse to delete a live version by itself. | The `live_version_id` foreign key in `db/src/models/documents.ts` |
+| No document shall have two versions with the same number. | `uq_document_versions_document_id_number` in `db/src/models/document-versions.ts` |
 | No two buckets on the instance shall share a slug. | `uq_buckets_slug` in `db/src/models/buckets.ts` |
 | No owner shall have two tags whose names differ only in case. | `uq_tags_user_name` in `db/src/models/tags.ts`, checked first by `server/src/tags/names.ts::createTagRow` |
 | When a document leaves the key a share link was signed for, the system shall report that link revoked, whatever its expiry. | `server/src/share-links/state.ts::shareLinkState` |
@@ -217,6 +219,17 @@ renamed. Owner: `server/src/documents/scan.ts::scanBucket`.
 
 A file in one of the owner's buckets, with its title, filename, type, size and tags.
 Owner: `db/src/models/documents.ts::documents`.
+
+#### Version (number)
+
+One set of bytes a document has had, numbered from 1 within the document. Every document
+has a version 1. Owner: `db/src/models/document-versions.ts::documentVersions`.
+
+#### Live version
+
+The version a document serves: what the app shows, a new share link opens and an agent
+reads. A pending document has none yet. Owner: `documents.live_version_id`; the
+document's own key, size, type and hash are a copy of its live version's.
 
 #### Pending and ready
 

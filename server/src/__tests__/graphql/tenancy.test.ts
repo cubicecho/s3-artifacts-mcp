@@ -1,5 +1,5 @@
 import * as dbSchema from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { getTableName, is, Table } from 'drizzle-orm';
+import { eq, getTableName, is, Table } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorCode } from '../../core/errors.ts';
 import { contextValues, scope } from '../../graphql/tenancy.ts';
@@ -25,6 +25,7 @@ describe('tenancy configuration', () => {
       'buckets',
       'documentMoves',
       'documentTags',
+      'documentVersions',
       'documents',
       'shareLinks',
       'tags',
@@ -59,6 +60,7 @@ describe('tenancy at runtime', () => {
 
   let bobBucket: string;
   let bobDocument: string;
+  let bobVersion: string;
   let bobLink: string;
   let bobTag: string;
 
@@ -95,6 +97,23 @@ describe('tenancy at runtime', () => {
       })
       .returning({ id: dbSchema.documents.id });
     bobDocument = document.id;
+    const [version] = await db
+      .insert(dbSchema.documentVersions)
+      .values({
+        userId: bob,
+        documentId: bobDocument,
+        number: 1,
+        objectKey: 'notes',
+        contentType: 'text/plain',
+        size: 5,
+        createdBy: 'owner',
+      })
+      .returning({ id: dbSchema.documentVersions.id });
+    bobVersion = version.id;
+    await db
+      .update(dbSchema.documents)
+      .set({ liveVersionId: bobVersion })
+      .where(eq(dbSchema.documents.id, bobDocument));
     const [link] = await db
       .insert(dbSchema.shareLinks)
       .values({
@@ -155,6 +174,58 @@ describe('tenancy at runtime', () => {
     expect(byBucket.documents).toEqual([]);
     const asBob = await createClient(db, bob).expectOk('{ documents { id bucket { id } } }');
     expect(asBob.documents).toEqual([{ id: bobDocument, bucket: { id: bobBucket } }]);
+  });
+
+  it('hides another user’s versions, through a filter on their id or their document alike', async () => {
+    const alicesView = createClient(db, alice);
+    expect((await alicesView.expectOk('{ documentVersions { id } }')).documentVersions).toEqual([]);
+    const byId = await alicesView.expectOk(
+      'query ($id: UUID!) { documentVersion(where: { id: { eq: $id } }) { id } }',
+      { id: bobVersion },
+    );
+    expect(byId.documentVersion).toBeNull();
+    const byDocument = await alicesView.expectOk(
+      'query ($id: UUID!) { documentVersions(where: { documentId: { eq: $id } }) { id } }',
+      { id: bobDocument },
+    );
+    expect(byDocument.documentVersions).toEqual([]);
+    const asBob = await createClient(db, bob).expectOk('{ documents { versions { id } liveVersion { id } } }');
+    expect(asBob.documents).toEqual([{ versions: [{ id: bobVersion }], liveVersion: { id: bobVersion } }]);
+  });
+
+  it('hides a version of another user’s behind the caller’s own document', async () => {
+    const [bucket] = await db
+      .insert(dbSchema.buckets)
+      .values({
+        userId: alice,
+        slug: 'alices',
+        name: 'Alice’s',
+        provider: 'rustfs',
+        endpoint: 'http://rustfs.lan:9000',
+        region: 'us-east-1',
+        bucket: 'alices',
+        accessKeyId: 'alice',
+        secretAccessKeyEnc: 'v1.sealed',
+      })
+      .returning({ id: dbSchema.buckets.id });
+    // A pointer no code writes: the scope has to hold even so.
+    await db.insert(dbSchema.documents).values({
+      userId: alice,
+      bucketId: bucket.id,
+      title: 'Alice’s',
+      filename: 'a.txt',
+      objectKey: 'a',
+      contentType: 'text/plain',
+      size: 1,
+      liveVersionId: bobVersion,
+    });
+    try {
+      const asAlice = await createClient(db, alice).expectOk('{ documents { versions { id } liveVersion { id } } }');
+      expect(asAlice.documents).toEqual([{ versions: [], liveVersion: null }]);
+    } finally {
+      await db.delete(dbSchema.documents).where(eq(dbSchema.documents.userId, alice));
+      await db.delete(dbSchema.buckets).where(eq(dbSchema.buckets.id, bucket.id));
+    }
   });
 
   it('hides another user’s share links, through a filter and through their document alike', async () => {
