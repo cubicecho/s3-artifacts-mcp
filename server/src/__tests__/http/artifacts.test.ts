@@ -3,13 +3,21 @@ import { request, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
-import express, { type Express } from 'express';
+import express from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus } from '../../core/wire.ts';
 import { createApp, HEALTH_PATH } from '../../http/app.ts';
 import { mountArtifacts } from '../../http/artifacts.ts';
-import { closeTestDb, createTestAuth, createTestDb, createTestStorageDeps, type TestDb } from '../helpers.ts';
+import {
+  closeTestDb,
+  createTestAuth,
+  createTestDb,
+  createTestStorageDeps,
+  listen,
+  portOf,
+  type TestDb,
+} from '../helpers.ts';
 
 const INDEX_HTML = '<!doctype html><title>s3-artifacts-mcp</title>';
 const CONTENT_ORIGIN = 'https://pages.example.com';
@@ -25,18 +33,6 @@ interface Answer {
 }
 
 /**
- * Starts an app on a free loopback port.
- *
- * @param app - The app.
- * @returns The listening server.
- */
-function listen(app: Express): Promise<Server> {
-  return new Promise((resolve) => {
-    const server = app.listen(0, '127.0.0.1', () => resolve(server));
-  });
-}
-
-/**
  * Sends a GET that names a host of its choosing, which `fetch` doesn't allow.
  *
  * @param server - The server to ask.
@@ -46,13 +42,9 @@ function listen(app: Express): Promise<Server> {
  * @returns The status and the body.
  */
 function get(server: Server, host: string, path: string, headers: Record<string, string> = {}): Promise<Answer> {
-  const address = server.address();
-  if (address === null || typeof address === 'string') {
-    throw new Error('expected the test server to listen on a TCP port');
-  }
   return new Promise((resolve, reject) => {
     const sent = request(
-      { host: '127.0.0.1', port: address.port, path, headers: { ...headers, host }, agent: false },
+      { host: '127.0.0.1', port: portOf(server), path, headers: { ...headers, host }, agent: false },
       (res) => {
         let body = '';
         res.setEncoding('utf8');
