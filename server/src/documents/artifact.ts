@@ -79,7 +79,8 @@ export function createArtifactRouter({ db, storage }: ArtifactRouteDeps): Router
     }
     // A scanned file has no checksum, so nothing names its version.
     const etag = document.sha256 === null ? null : `"${document.sha256}"`;
-    if (etag !== null && isReadersCopyCurrent(req, etag)) {
+    const isUnchanged = etag !== null && isReadersCopyCurrent(req, etag);
+    if (isUnchanged) {
       res.status(HttpStatus.NotModified).set({ etag, 'cache-control': REVALIDATE }).end();
       return;
     }
