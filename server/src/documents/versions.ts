@@ -23,13 +23,15 @@ const firstVersionId = sql`(
 )`;
 
 /**
- * Inserts documents, each with its version 1, which is live at once for a ready one. A document whose key another
- * one in its bucket is already at is passed over.
+ * Inserts documents, each with its version 1, which is live at once for a ready one.
  *
  * @param db - The database.
  * @param rows - The documents. At least one.
  * @param createdBy - Who is adding them.
  * @returns The documents inserted, in no particular order.
+ *
+ * @remarks
+ * A document whose key another one in its bucket is already at is passed over.
  */
 export function insertDocuments(
   db: DB,
