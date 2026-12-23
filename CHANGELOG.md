@@ -1,3 +1,9 @@
+# [5.1.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v5.0.0...v5.1.0) (2026-12-23)
+
+### Features
+
+* **server:** serve artifact paths only on their own host ([0d37230](https://github.com/cubicecho/s3-artifacts-mcp/commit/0d37230a0277cffbb0bff91154e1a65f4e9ad6f5))
+
 # [5.0.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v4.1.0...v5.0.0) (2026-12-10)
 
 ### Documentation
