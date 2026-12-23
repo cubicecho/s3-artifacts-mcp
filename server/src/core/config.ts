@@ -218,3 +218,26 @@ export function configuredAppUrl(): string | null {
   const value = process.env.APP_URL?.trim().replace(/\/+$/, '');
   return value ? value : null;
 }
+
+/**
+ * Reads where artifact pages are served.
+ *
+ * @returns `ARTIFACT_ORIGIN` without a trailing slash, or null when it is unset or empty: the pages then share the
+ *   app's origin.
+ */
+export function configuredArtifactOrigin(): string | null {
+  const value = process.env.ARTIFACT_ORIGIN?.trim().replace(/\/+$/, '');
+  return value ? value : null;
+}
+
+/**
+ * Whether a `Host` value names an origin's host and port, ignoring case and the scheme's default port.
+ *
+ * @param origin - An http or https origin.
+ * @param host - A host as a request sends it, with its port if it has one.
+ * @returns false when they differ, or when either is malformed.
+ */
+export function isHostOf(origin: string, host: string): boolean {
+  const expected = URL.parse(origin);
+  return expected !== null && URL.parse(`${expected.protocol}//${host}`)?.host === expected.host;
+}

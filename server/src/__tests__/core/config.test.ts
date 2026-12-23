@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { envPositiveInteger, port, trustProxy } from '../../core/config.ts';
+import { configuredArtifactOrigin, envPositiveInteger, isHostOf, port, trustProxy } from '../../core/config.ts';
 import { HTTP_DEFAULTS } from '../../core/defaults.ts';
 
 const FALLBACK = 7;
@@ -53,5 +53,35 @@ describe('trustProxy', () => {
   ])('reads %s', (_label, value, expected) => {
     vi.stubEnv('TRUST_PROXY', value);
     expect(trustProxy()).toBe(expected);
+  });
+});
+
+describe('configuredArtifactOrigin', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['unset', undefined, null],
+    ['empty', '', null],
+    ['an origin', 'https://pages.example.com', 'https://pages.example.com'],
+    ['an origin with a trailing slash', 'https://pages.example.com/', 'https://pages.example.com'],
+  ])('reads %s', (_label, value, expected) => {
+    vi.stubEnv('ARTIFACT_ORIGIN', value);
+    expect(configuredArtifactOrigin()).toBe(expected);
+  });
+});
+
+describe('isHostOf', () => {
+  it.each([
+    ['the same host', 'https://pages.example.com', 'pages.example.com', true],
+    ['another case', 'https://pages.example.com', 'PAGES.Example.com', true],
+    ['the default port written out', 'https://pages.example.com', 'pages.example.com:443', true],
+    ['the same port', 'http://nas.local:3006', 'nas.local:3006', true],
+    ['another port', 'http://nas.local:3006', 'nas.local:3005', false],
+    ['another host', 'https://pages.example.com', 'docs.example.com', false],
+    ['a malformed host', 'https://pages.example.com', 'pages example', false],
+  ])('compares %s', (_label, origin, host, expected) => {
+    expect(isHostOf(origin, host)).toBe(expected);
   });
 });
