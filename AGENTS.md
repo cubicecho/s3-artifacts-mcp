@@ -248,9 +248,9 @@ healthcheck keep working. Rules that are easy to break:
   `TRUST_PROXY` allows. Compare it with `isHostOf`, which preflight uses too.
 
 **`GET /a/:id` is a document's permanent link, open to anyone who has the id**
-(`documents/artifact.ts`). It streams with the content route's sender
-(`createDocumentSender`), which leaves access to its caller. Presigned share links
-stay, as links to the raw file. Rules that are easy to break:
+(`documents/artifact.ts`, [0025](_agents/decisions/0025-documents-have-a-permanent-link.md)).
+It streams with the content route's sender (`createDocumentSender`), which leaves
+access to its caller. Presigned share links stay, as links to the raw file. Rules that are easy to break:
 
 - **Every id that opens nothing calls `next()`**, so an unknown or malformed id, a
   pending upload and a file gone from its bucket get the one 404 in
