@@ -24,7 +24,7 @@ Read the ones that touch your change before starting it.
   coding standards and the `cubicecho_*` skills, the library for each job, and house
   rules. These override them.
 - [Traps](_agents/traps.md): read before changing the app's shell, pages or stories,
-  the test setup, boot, storage clients, or GraphQL fields added to generated types.
+  the test setup, the server's start scripts, or GraphQL fields added to generated types.
 - [Security](_agents/security.md): read before changing input handling, permissions or
   secrets.
 
@@ -186,7 +186,7 @@ even when the provider is unreachable. Rules that are easy to break:
 - **Anything that builds a URL gets `forwardedHeaders(ctx.origin, …)`** (`http/forwarded.ts`):
   pairing, which registers the redirect URI, and the two browser legs in `http/sso.ts`.
   With no `APP_URL` the base URL is per request, from those headers. Never check
-  `instanceof Headers` ([traps](_agents/traps.md#yogas-headers-are-not-headers)).
+  `instanceof Headers`: Yoga's headers are not that class (`forwarded.test.ts` checks).
 - **Several providers, up to `AUTH_DEFAULTS.oidcMaxProviders` (5).** The GraphQL
   (`sso/resolvers.ts`, `auth/resolvers.ts`) is:
   `authConfig.ssoProviders: [SsoProvider!]!` (`providerId`, `name`, `signInPath`),
@@ -277,8 +277,9 @@ upstream. Write cubeui the way cubeui is written:
 everything inside `RequireAuth`, so "signed in" and "has the sidebar" cannot
 drift apart. `/login`, `/auth/verify`, `/auth/sso` and `/auth/link` are a
 `CenteredCardLayout` each. Adding a screen means a route in `main.tsx` and an
-entry in `NAV_ITEMS`. The shell's height, the theme script and full-width padding
-are easy to break: read [traps](_agents/traps.md) first.
+entry in `NAV_ITEMS`. The shell's height and full-width padding are easy to
+break: read [traps](_agents/traps.md) first. The theme script in `index.html` is cubeui's,
+pasted whole (`theme-script.test.ts` checks).
 
 **Settings sections are tabs in the query string** (`?tab=`), a `Link` per tab,
 so a section can be linked and survives a reload. An unknown tab opens the
@@ -303,7 +304,8 @@ no Cloudflare R2 preset. Rules that are easy to break:
 - **Two clients per bucket**, because a signature covers the host: `endpoint`
   for the server, `public_endpoint` for signing share links and MCP upload URLs.
 - **Clients send checksums only when required**, and a single-key delete is
-  `DeleteObject` ([traps](_agents/traps.md#the-sdks-default-checksums)).
+  `DeleteObject`: Backblaze B2 and older MinIO refuse the SDK's default checksums
+  (`checksums.test.ts` checks).
 - **`testBucket` runs before every save** that changes the connection: head
   bucket, put, get, share link (presign on `public_endpoint` and fetch), delete.
   A failure before the share link refuses the save with `BAD_USER_INPUT` and
@@ -468,7 +470,7 @@ to break:
   `create_upload` also caps at `MCP_DEFAULTS.maxPresignedPutBytes`
   ([constraints](_agents/constraints.md#fixed)). The presigned PUT (`Storage.presignPut`) is signed for
   `public_endpoint` with `content-type` and `content-length` in the signature
-  ([traps](_agents/traps.md#the-presigner-leaves-upload-headers-unsigned)). `complete_upload` heads the
+  (`presign.test.ts` checks). `complete_upload` heads the
   object, refuses (and removes) a size mismatch, hashes it once and calls
   `markReady`; on a ready document it answers it again.
 - **Tags are named, not picked.** `upload_document` and `create_upload` take

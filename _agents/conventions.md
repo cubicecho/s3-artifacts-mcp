@@ -31,7 +31,7 @@ Which library does each job, so a change doesn't add a second one for the same j
 | Storage | `@aws-sdk/client-s3`, `@aws-sdk/lib-storage` (streamed multipart), `@aws-sdk/s3-request-presigner` | Provider SDKs | One client speaks to every provider |
 | Content types | `mrmime` | Another MIME table | |
 | Email | `nodemailer`, an optional dependency imported by the first link | Importing it at startup | An instance without `SMTP_URL` never loads it; the `Dockerfile` copies it in |
-| Ids in the browser | `app/src/lib/id.ts::clientId` | `crypto.randomUUID()` | See [traps](traps.md#the-browser-is-not-in-a-secure-context) |
+| Ids in the browser | `app/src/lib/id.ts::clientId` | `crypto.randomUUID()` | Undefined over plain HTTP at a LAN address. Test: `app/src/secure-context.test.ts` |
 | Tests | Vitest (node on PGlite, dom on jsdom), Storybook with Playwright for the app | Another runner | Stories are the frontend tests |
 | Tooling | Biome, Node 26 ESM with no server build, semantic-release, Docker (`node:26-slim`) | ESLint, Prettier, a server bundler | |
 

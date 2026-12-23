@@ -4,18 +4,6 @@ Things in s3-artifacts-mcp that have already caught someone. This file lives at
 `_agents/traps.md`. Read the entries for the area you are about to change. When the code
 is fixed so a trap can no longer happen, remove its entry.
 
-## The browser is not in a secure context
-
-- **Symptom:** works in dev, then `crypto.randomUUID is not a function`, or a copy button
-  that does nothing, on a real instance.
-- **Cause:** a self-hosted instance is reached over plain HTTP at a LAN address, where
-  `crypto.randomUUID`, `crypto.subtle` and `navigator.clipboard` are undefined. Vite serves
-  on `localhost`, which is a secure context, so dev never shows it.
-- **Avoid it by:** using `app/src/lib/id.ts::clientId` in place of `crypto.randomUUID()`,
-  and feature-checking the rest.
-- **Where:** `app/src/lib/id.ts`, and anything in `app/src/` that touches `crypto` or
-  `navigator.clipboard`.
-
 ## `PageLayout width="full"` pads nothing
 
 - **Symptom:** a full-width page's content touches the edges.
@@ -34,14 +22,6 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** keeping both when changing the shell or wrapping a page.
 - **Where:** `app/src/components/layouts/app-layout.tsx`.
 
-## Dark mode flashes white on load
-
-- **Symptom:** every load in dark mode starts white for a frame.
-- **Cause:** the theme was applied in React, after the first paint.
-- **Avoid it by:** leaving the theme to the inline script in `app/index.html` (cubeui's
-  `THEME_PRE_PAINT_SCRIPT`), pasted whole.
-- **Where:** `app/index.html`.
-
 ## An added field without `id` in the query
 
 - **Symptom:** a hand-written field on a generated type (`Bucket.secretReadable`,
@@ -51,16 +31,6 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** reading the id with `server/src/graphql/parent-id.ts::parentIdOf` in any
   new added field, and always selecting `id` in the app.
 - **Where:** `server/src/graphql/parent-id.ts`.
-
-## Biome moves the preflight import
-
-- **Symptom:** a misconfigured instance fails with a stack trace from the db package
-  instead of preflight's one `[preflight]` sentence.
-- **Cause:** `import './core/preflight.ts';` must run before
-  `@cubicecho/s3-artifacts-mcp-db` is imported, and Biome's import sort reorders it unless a
-  blank line follows it.
-- **Avoid it by:** keeping it first, followed by a blank line.
-- **Where:** `server/src/index.ts`, `server/src/recover.ts`.
 
 ## `--preserve-symlinks` breaks the server
 
@@ -95,34 +65,3 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Cause:** CI's runner is slower, so the dialog is still animating in.
 - **Avoid it by:** putting that check in `waitFor`.
 - **Where:** `app/src/**/*.stories.tsx`.
-
-## The presigner leaves upload headers unsigned
-
-- **Symptom:** an agent's `curl` to a presigned PUT can send a different type or length
-  than the upload declared.
-- **Cause:** `@aws-sdk/s3-request-presigner` leaves `content-type` and `content-length`
-  out of the signature unless told to sign them.
-- **Avoid it by:** passing them in `signableHeaders`, as `server/src/storage/s3.ts` does
-  (`PUT_SIGNED_HEADERS`).
-- **Where:** `server/src/storage/s3.ts`.
-
-## The SDK's default checksums
-
-- **Symptom:** uploads or deletes fail on Backblaze B2 or older MinIO, while AWS and RustFS
-  work.
-- **Cause:** the AWS SDK sends flexible checksums by default, and `DeleteObjects` always
-  needs one; those providers refuse them.
-- **Avoid it by:** keeping `requestChecksumCalculation` and `responseChecksumValidation` at
-  `WHEN_REQUIRED`, and deleting a single key with `DeleteObject`.
-- **Where:** `server/src/storage/s3.ts`.
-
-## Yoga's headers are not `Headers`
-
-- **Symptom:** code that tells fetch-style headers from Express's record of them with
-  `instanceof Headers` takes Yoga's for a record, and the caller's headers are lost.
-- **Cause:** Yoga's request headers are not the global `Headers` class, so `instanceof
-  Headers` is false.
-- **Avoid it by:** building every URL from `server/src/http/forwarded.ts::forwardedHeaders`,
-  and never checking `instanceof Headers`.
-- **Where:** `server/src/http/forwarded.ts`, `server/src/sso/resolvers.ts`,
-  `server/src/http/sso.ts`.

@@ -18,7 +18,7 @@ Limits imposed from outside, which the project can't choose.
 | One PUT carries at most 5 GiB | S3's PutObject, so an MCP `create_upload` | `server/src/core/defaults.ts::MCP_DEFAULTS` (`maxPresignedPutBytes`). Tests: `server/src/__tests__/mcp/endpoint.test.ts` |
 | One CopyObject copies at most 5 GiB, so a larger re-key or move copies in parts | S3's CopyObject | `server/src/core/defaults.ts::COPY_DEFAULTS` (`maxSingleCopyBytes`). Tests: `server/src/__tests__/storage/s3.integration.test.ts` |
 | An upload is at most 10,000 parts, so the upload limit stays at 50 GiB, under their 78 GiB | lib-storage's 10,000 parts of `UPLOAD_DEFAULTS.partSizeBytes` (8 MiB, about 78 GiB) | `server/src/core/defaults.ts::UPLOAD_DEFAULTS` (`maxUploadBytes`). Tests: `server/src/__tests__/app-settings/resolvers.test.ts` (a limit past it is refused). Nothing checks that `maxUploadBytes` stays under 10,000 × `partSizeBytes` |
-| Some providers refuse the SDK's default checksums | Backblaze B2, older MinIO | See [traps](traps.md#the-sdks-default-checksums) |
+| Some providers refuse the SDK's default checksums | Backblaze B2, older MinIO | Checksums are sent only when required, and a single key is deleted with `DeleteObject`. Test: `server/src/__tests__/storage/checksums.test.ts` |
 
 ## Targets
 
