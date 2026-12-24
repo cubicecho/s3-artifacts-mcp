@@ -1,3 +1,11 @@
+# [5.2.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v5.1.0...v5.2.0) (2026-12-23)
+
+### Features
+
+* **db:** give every document a version 1 ([4ea197f](https://github.com/cubicecho/s3-artifacts-mcp/commit/4ea197f755769183ad4624967104213bd45cb1d7))
+* **documents:** make re-key, delete, move and link state cover versions ([e89a559](https://github.com/cubicecho/s3-artifacts-mcp/commit/e89a5595a1b2a30f8c7107924789421487fc95a3))
+* **documents:** make version 1 with every upload and scan ([438b972](https://github.com/cubicecho/s3-artifacts-mcp/commit/438b9728be572a3fb307db50641cf5b14a966a79))
+
 # [5.1.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v5.0.0...v5.1.0) (2026-12-23)
 
 ### Features
