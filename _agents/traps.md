@@ -78,6 +78,17 @@ is fixed so a trap can no longer happen, remove its entry.
   `groupOrder: 1` with `fileParallelism: false`, so the browser runs last and alone.
 - **Where:** `vitest.config.ts`, `app/vitest.config.ts`.
 
+## The story run dies on a machine with no fonts
+
+- **Symptom:** every story file fails with "Browser connection was closed while running
+  tests", on an idle machine.
+- **Cause:** headless Chromium aborts when it needs a fallback font and there is no
+  fontconfig file or no font. `DEBUG=pw:browser` shows
+  `FATAL:…SkFontMgr_FontConfigInterface.cpp`.
+- **Avoid it by:** installing fontconfig and a font, or pointing `FONTCONFIG_FILE` at a
+  `fonts.conf` whose `<dir>` holds one.
+- **Where:** `app/vitest.config.ts`.
+
 ## A Radix menu, select or dialog left open in a story
 
 - **Symptom:** the stories after it fail to find elements by role, or fail accessibility.

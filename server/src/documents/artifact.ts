@@ -1,8 +1,10 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import express, { type ErrorRequestHandler, type Request, type Router } from 'express';
+import { readAppSettings } from '../app-settings/app-settings.ts';
 import { configuredArtifactOrigin } from '../core/config.ts';
 import { ErrorCode } from '../core/errors.ts';
 import { HttpStatus } from '../core/wire.ts';
+import { artifactPolicy } from '../http/artifact-policy.ts';
 import { ARTIFACT_PREFIX } from '../http/artifacts.ts';
 import { RouteError, sendRouteError } from '../http/route-error.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
@@ -100,16 +102,25 @@ export function createArtifactRouter({ db, storage }: ArtifactRouteDeps): Router
       next();
       return;
     }
+    const { artifactCdnHosts } = await readAppSettings(db, document.userId);
+    // Sent on a 304 too, which replaces the policy the browser stored with the page.
+    const policy = { 'content-security-policy': artifactPolicy(artifactCdnHosts) };
     // A scanned file has no checksum, so nothing names its version.
     const etag = document.sha256 === null ? null : `"${document.sha256}"`;
     const isUnchanged = etag !== null && isReadersCopyCurrent(req, etag);
     if (isUnchanged) {
-      res.status(HttpStatus.NotModified).set({ etag, 'cache-control': REVALIDATE }).end();
+      res
+        .status(HttpStatus.NotModified)
+        .set({ ...policy, etag, 'cache-control': REVALIDATE })
+        .end();
       return;
     }
     const headers = {
       ...contentHeaders(document, false),
+      ...policy,
       'cache-control': REVALIDATE,
+      // A sandboxed page's origin is anonymous, so even a file from its own host is cross-origin to it.
+      'cross-origin-resource-policy': 'cross-origin',
       ...(etag === null ? {} : { etag }),
     };
     try {

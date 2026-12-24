@@ -3,7 +3,7 @@ import { appSettings, users } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { describeBytes } from '../../app-settings/app-settings.ts';
-import { SHARE_LINK_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
+import { ARTIFACT_DEFAULTS, SHARE_LINK_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import {
   closeTestDb,
@@ -17,10 +17,33 @@ import {
 
 // Settings → General: the row every account has, what may be saved in it, and the bounds the app is told.
 
-const FIELDS = 'userId maxUploadBytes defaultLinkExpiryHours defaultLinkPermission';
+const FIELDS = 'userId maxUploadBytes defaultLinkExpiryHours defaultLinkPermission artifactCdnHosts';
 const READ = `{ appSettings { ${FIELDS} } }`;
 const UPDATE = `mutation ($input: AppSettingsInput!) { updateAppSettings(input: $input) { ${FIELDS} } }`;
-const LIMITS = '{ appSettingsLimits { minUploadBytes maxUploadBytes minLinkExpiryHours maxLinkExpiryHours } }';
+const LIMITS =
+  '{ appSettingsLimits { minUploadBytes maxUploadBytes minLinkExpiryHours maxLinkExpiryHours maxArtifactCdnHosts } }';
+/** As many CDN hosts as the owner may list. */
+const FULL_CDN_LIST = Array.from({ length: ARTIFACT_DEFAULTS.maxCdnHosts }, (_, index) => `cdn${index}.example.com`);
+
+/** Values that would widen an artifact page's policy or break out of it, or that name no host. */
+const NOT_CDN_HOSTS = [
+  '',
+  'https://cdn.example.com',
+  'https:',
+  'cdn.example.com/lib.js',
+  '*',
+  '*.example.com',
+  'cdn.example.com:*',
+  'cdn.example.com:0',
+  'cdn.example.com:65536',
+  'cdn.example.com evil.example.com',
+  'cdn.example.com; sandbox allow-same-origin',
+  'cdn.example.com, evil.example.com',
+  'cdn.example.com\nx-evil: 1',
+  "'unsafe-eval'",
+  '-cdn.example.com',
+  'cdn..example.com',
+];
 
 describe('app settings', () => {
   let db: TestDb;
@@ -63,6 +86,7 @@ describe('app settings', () => {
       maxUploadBytes: 2 * UPLOAD_DEFAULTS.minUploadBytes,
       defaultLinkExpiryHours: APP_SETTINGS_DEFAULTS.defaultLinkExpiryHours,
       defaultLinkPermission: 'view',
+      artifactCdnHosts: APP_SETTINGS_DEFAULTS.artifactCdnHosts,
     });
     const { updateAppSettings: again } = await client().expectOk(UPDATE, {
       input: { defaultLinkExpiryHours: SHARE_LINK_DEFAULTS.maxExpiryHours, maxUploadBytes: null },
@@ -77,8 +101,17 @@ describe('app settings', () => {
     const input = {
       maxUploadBytes: UPLOAD_DEFAULTS.maxUploadBytes,
       defaultLinkExpiryHours: SHARE_LINK_DEFAULTS.minExpiryHours,
+      artifactCdnHosts: FULL_CDN_LIST,
     };
     expect((await client().expectOk(UPDATE, { input })).updateAppSettings).toMatchObject(input);
+  });
+
+  it.each([
+    ['tidied, each host once', [' CDN.Example.com ', 'cdn.example.com', 'nas:8443'], ['cdn.example.com', 'nas:8443']],
+    ['when it is empty', [], []],
+  ])('saves the CDN list %s', async (_case, sent, artifactCdnHosts) => {
+    const { updateAppSettings } = await client().expectOk(UPDATE, { input: { artifactCdnHosts: sent } });
+    expect(updateAppSettings.artifactCdnHosts).toEqual(artifactCdnHosts);
   });
 
   it('makes the row when an account has none', async () => {
@@ -93,6 +126,12 @@ describe('app settings', () => {
     ['a fractional upload limit', { maxUploadBytes: 1_500_000.5 }, /whole number of bytes/],
     ['a default expiry of no time', { defaultLinkExpiryHours: 0 }, /at least 1 hour/],
     ['a default expiry over 7 days', { defaultLinkExpiryHours: SHARE_LINK_DEFAULTS.maxExpiryHours + 1 }, /7 days/],
+    ['too many CDN hosts', { artifactCdnHosts: [...FULL_CDN_LIST, 'one-more.example.com'] }, /at most 20 CDN hosts/],
+    ...NOT_CDN_HOSTS.map((host): [string, Record<string, unknown>, RegExp] => [
+      `${JSON.stringify(host)} as a CDN host`,
+      { artifactCdnHosts: ['cdn.example.com', host] },
+      /is not a host/,
+    ]),
   ])('refuses %s, and saves nothing', async (_case, input, message) => {
     const error = await client().expectError(UPDATE, { input: { defaultLinkPermission: 'view', ...input } });
     expect(error.code).toBe(ErrorCode.BadUserInput);
@@ -106,6 +145,7 @@ describe('app settings', () => {
       maxUploadBytes: UPLOAD_DEFAULTS.maxUploadBytes,
       minLinkExpiryHours: SHARE_LINK_DEFAULTS.minExpiryHours,
       maxLinkExpiryHours: SHARE_LINK_DEFAULTS.maxExpiryHours,
+      maxArtifactCdnHosts: ARTIFACT_DEFAULTS.maxCdnHosts,
     });
   });
 

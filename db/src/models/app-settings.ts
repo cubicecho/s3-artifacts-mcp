@@ -1,5 +1,5 @@
 import { id } from '@cubicecho/server-kit/columns';
-import { bigint, integer, pgTable, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { APP_SETTINGS_DEFAULTS } from '../defaults.ts';
 import { shareLinkPermission } from './share-links.ts';
 import { users } from './users.ts';
@@ -26,6 +26,10 @@ export const appSettings = pgTable(
     defaultLinkPermission: shareLinkPermission('default_link_permission')
       .notNull()
       .default(APP_SETTINGS_DEFAULTS.defaultLinkPermission),
+    artifactCdnHosts: text('artifact_cdn_hosts')
+      .array()
+      .notNull()
+      .default([...APP_SETTINGS_DEFAULTS.artifactCdnHosts]),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow()

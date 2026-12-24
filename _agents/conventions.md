@@ -43,8 +43,8 @@ Which library does each job, so a change doesn't add a second one for the same j
   of its own. The shape is in `cubicecho_typescript` → "Defaults".
 - **Every log line says where it came from**, with a bracketed prefix naming the part
   that wrote it: `[server]`, `[db]`, `[preflight]`, `[setup]`, `[auth]`, `[sso]`, `[mcp]`,
-  `[documents]`, `[upload]`, `[download]`, `[share-links]`, `[sweeper]`, `[moves]`. A new
-  part gets a prefix of its own. No emoji. What a log line must never hold is in
+  `[documents]`, `[artifacts]`, `[upload]`, `[download]`, `[share-links]`, `[sweeper]`,
+  `[moves]`. A new part gets a prefix of its own. No emoji. What a log line must never hold is in
   [security](security.md#never).
 - **Failures a client reads are `GraphQLError`s** with a code from
   `server/src/core/errors.ts::ErrorCode`; tests compare against `ErrorCode`, not a string.

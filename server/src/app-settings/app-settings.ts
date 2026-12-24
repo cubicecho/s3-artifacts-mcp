@@ -2,15 +2,18 @@ import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import { type AppSettings, appSettings, ShareLinkPermission } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { UPLOAD_DEFAULTS } from '../core/defaults.ts';
+import { ARTIFACT_DEFAULTS, UPLOAD_DEFAULTS } from '../core/defaults.ts';
 import { BYTES_PER_GIBIBYTE, BYTES_PER_KIBIBYTE, BYTES_PER_MEBIBYTE } from '../core/wire.ts';
 import { expiryHoursSchema } from '../share-links/expiry.ts';
+import { isCdnHost } from './cdn-hosts.ts';
 
-// The owner's settings row: the upload limit and what a new share link gets when its maker names nothing. Every
-// account gets one when it is made (better-auth's `user.create.after`), and a reader that finds none makes it, so
-// no path depends on the hook having run. Each value is bounded by a group in core/defaults.ts.
+// The owner's settings row: the upload limit, what a new share link gets when its maker names nothing, and the CDNs
+// artifact pages may use. Every account gets one when it is made (better-auth's `user.create.after`), and a reader
+// that finds none makes it, so no path depends on the hook having run. Each value is bounded by a group in
+// core/defaults.ts.
 
 const { minUploadBytes, maxUploadBytes } = UPLOAD_DEFAULTS;
+const { maxCdnHosts } = ARTIFACT_DEFAULTS;
 
 /**
  * A byte count as a limit is written: whole gibibytes as GiB, then MiB, and KiB below one MiB.
@@ -29,6 +32,20 @@ export function describeBytes(bytes: number): string {
   return `${Math.floor(bytes / BYTES_PER_MEBIBYTE)} MiB`;
 }
 
+/** The CDN list as it is saved: lower case, each host once. An empty list allows no CDN. */
+const cdnHostsSchema = z
+  .array(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .refine(isCdnHost, {
+        error: ({ input }) => `"${input}" is not a host. Write one as cdn.example.com or cdn.example.com:8443.`,
+      }),
+  )
+  .transform((hosts) => [...new Set(hosts)])
+  .refine((hosts) => hosts.length <= maxCdnHosts, `List at most ${maxCdnHosts} CDN hosts.`);
+
 /** What `updateAppSettings` may change. A key left out keeps its value. */
 export const appSettingsUpdateSchema = z.object({
   maxUploadBytes: z
@@ -39,6 +56,7 @@ export const appSettingsUpdateSchema = z.object({
     .optional(),
   defaultLinkExpiryHours: expiryHoursSchema.optional(),
   defaultLinkPermission: z.enum([ShareLinkPermission.View, ShareLinkPermission.Download]).optional(),
+  artifactCdnHosts: cdnHostsSchema.optional(),
 });
 
 /** What `updateAppSettings` saves, after the checks. */

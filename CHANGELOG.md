@@ -1,3 +1,18 @@
+# [5.3.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v5.2.0...v5.3.0) (2026-12-24)
+
+### Bug Fixes
+
+* **server:** log a bucket whose stored secret cannot be decrypted ([c6d400e](https://github.com/cubicecho/s3-artifacts-mcp/commit/c6d400ea17745ec4928c92ba01136f0057acf7a7))
+* **server:** mount the artifact failure handler on its own ([ec95545](https://github.com/cubicecho/s3-artifacts-mcp/commit/ec95545b2985170c8a963d1cb95c36467b9b14dc))
+
+### Features
+
+* **app:** edit the artifact CDN list in Settings → General ([8d23277](https://github.com/cubicecho/s3-artifacts-mcp/commit/8d23277397e3efb2be279c6abddefe5922811ec8))
+* **server:** keep the artifact policy on an unexpected failure ([1765818](https://github.com/cubicecho/s3-artifacts-mcp/commit/1765818369b3a3215913fed255762be8d6c51083))
+* **server:** let the owner list the CDNs artifact pages may use ([37aea4c](https://github.com/cubicecho/s3-artifacts-mcp/commit/37aea4c9c8b59e3316a3cd7f4e29e2cbe9386ebd))
+* **server:** sandbox artifact pages so they can run scripts ([c3f3538](https://github.com/cubicecho/s3-artifacts-mcp/commit/c3f35385a2fefff19b174dcfaece3cd978d1f634))
+* **server:** serve documents at a permanent /a/:id link ([11c4295](https://github.com/cubicecho/s3-artifacts-mcp/commit/11c4295189f43c7784c24284a7b652bca9d0cce7))
+
 # [5.2.0](https://github.com/cubicecho/s3-artifacts-mcp/compare/v5.1.0...v5.2.0) (2026-12-23)
 
 ### Features

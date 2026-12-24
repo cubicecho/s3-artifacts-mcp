@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ed5ae9af-abe8-47aa-939e-a42b28d2529d",
+  "prevIds": [
+    "64fd545f-22ab-4848-ae2e-33bba7bdbe7f"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "app_settings",
+        "artifact_cdn_hosts"
+      ],
+      "writes": [
+        "s|col|public.app_settings.artifact_cdn_hosts",
+        "n|col|public.app_settings.artifact_cdn_hosts",
+        "e|col|public.app_settings.artifact_cdn_hosts"
+      ],
+      "reads": [
+        "n|tbl|public.app_settings",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_settings",
+        "name": "artifact_cdn_hosts",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{cdnjs.cloudflare.com,cdn.jsdelivr.net,unpkg.com}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

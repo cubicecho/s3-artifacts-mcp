@@ -2,13 +2,14 @@ import { useMutation, useQuery } from '@apollo/client/react';
 import { useState } from 'react';
 import { graphql } from '@/__generated__';
 import type { GeneralSettingsQuery, ShareLinkPermission } from '@/__generated__/graphql';
-import { NumberField, useAppForm } from '@/components/app-form';
+import { NumberField, TextareaField, useAppForm } from '@/components/app-form';
 import { CardLayout } from '@/components/card-layout';
 import { LinkExpiryField } from '@/components/domain/link-expiry-field';
 import { LoadState } from '@/components/load-state';
 import { Alert } from '@/components/ui/alert';
 import { FormElement } from '@/components/ui/form-element';
 import { RadioGroupField } from '@/components/ui/radio-group-field';
+import { cdnHostsError, formatCdnHosts, parseCdnHosts } from '@/lib/cdn-hosts';
 import { messageOf } from '@/lib/error-message';
 import { queryLike } from '@/lib/query';
 import { expiryError, PERMISSION_LABELS } from '@/lib/share-links';
@@ -21,12 +22,14 @@ const GeneralSettingsQueryDocument = graphql(`
       maxUploadBytes
       defaultLinkExpiryHours
       defaultLinkPermission
+      artifactCdnHosts
     }
     appSettingsLimits {
       minUploadBytes
       maxUploadBytes
       minLinkExpiryHours
       maxLinkExpiryHours
+      maxArtifactCdnHosts
     }
   }
 `);
@@ -38,6 +41,7 @@ const UpdateAppSettings = graphql(`
       maxUploadBytes
       defaultLinkExpiryHours
       defaultLinkPermission
+      artifactCdnHosts
     }
   }
 `);
@@ -51,11 +55,15 @@ const PERMISSION_OPTIONS = [
   { value: 'download', label: PERMISSION_LABELS.download, description: 'Saves under its own name.' },
 ];
 
-/** The form's values: the upload limit in whole MiB, as it is typed. */
+/** How many hosts the CDN field shows before it scrolls. */
+const CDN_FIELD_ROWS = 4;
+
+/** The form's values, as they are typed: the upload limit in whole MiB, and the CDN hosts one to a line. */
 interface GeneralDraft {
   maxUploadMebibytes: number | null;
   defaultLinkExpiryHours: number | null;
   defaultLinkPermission: string;
+  artifactCdnHosts: string;
 }
 
 /**
@@ -101,28 +109,34 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
     maxUploadMebibytes: settings.maxUploadBytes / BYTES_PER_MEBIBYTE,
     defaultLinkExpiryHours: settings.defaultLinkExpiryHours,
     defaultLinkPermission: settings.defaultLinkPermission,
+    artifactCdnHosts: formatCdnHosts(settings.artifactCdnHosts),
   };
   const form = useAppForm({
     defaultValues,
     listeners: { onChange: () => setSaved(false) },
     onSubmit: async ({ value }) => {
       setRefusal(undefined);
+      const artifactCdnHosts = parseCdnHosts(value.artifactCdnHosts);
+      let savedHosts: readonly (string | null)[] = artifactCdnHosts;
       try {
-        await updateAppSettings({
+        const { data } = await updateAppSettings({
           variables: {
             input: {
               maxUploadBytes: (value.maxUploadMebibytes ?? 0) * BYTES_PER_MEBIBYTE,
               defaultLinkExpiryHours: value.defaultLinkExpiryHours,
               defaultLinkPermission: permissionOf(value.defaultLinkPermission),
+              artifactCdnHosts,
             },
           },
         });
+        // The server tidies the list, so the field shows it as it was saved.
+        savedHosts = data?.updateAppSettings.artifactCdnHosts ?? artifactCdnHosts;
       } catch (error) {
         setRefusal(messageOf(error) ?? 'The server refused it');
         return;
       }
       // What was saved is the form's new starting point, so Save waits for the next change.
-      form.reset(value);
+      form.reset({ ...value, artifactCdnHosts: formatCdnHosts(savedHosts) });
       setSaved(true);
     },
   });
@@ -131,7 +145,7 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
     <CardLayout
       level={2}
       title="General"
-      description="The upload limit, and what a new share link gets when nobody says otherwise."
+      description="The upload limit, what a new share link gets when nobody says otherwise, and what artifact pages may load."
       wrapperSlot={(parts, { className }) => (
         <form.AppForm>
           <FormElement onSubmit={() => form.handleSubmit()} className={className}>
@@ -164,6 +178,16 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
             label="Default link permission"
             options={PERMISSION_OPTIONS}
           />
+          <TextareaField
+            form={form}
+            name="artifactCdnHosts"
+            label="CDNs for artifact pages"
+            rows={CDN_FIELD_ROWS}
+            className="max-w-md"
+            spellCheck={false}
+            description="A page may load scripts and styles from these hosts, and connect to them. One host to a line; leave it empty to allow none."
+            validators={{ onChange: ({ value }) => cdnHostsError(value, limits.maxArtifactCdnHosts) }}
+          />
           {refusal && <Alert variant="destructive" title="Could not save the settings" description={refusal} />}
         </div>
       }
@@ -180,7 +204,8 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
 }
 
 /**
- * Settings' General tab: the upload limit and the defaults a share link takes, as one form with a Save.
+ * Settings' General tab: the upload limit, the defaults a share link takes and the CDNs artifact pages may use, as
+ * one form with a Save.
  *
  * @returns The card, or the load state while the settings are on their way.
  */

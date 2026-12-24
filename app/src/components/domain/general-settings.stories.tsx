@@ -5,7 +5,7 @@ import { shareLinkServer } from './share-link-fixtures';
 
 /**
  * Settings' General tab against a mock server built from the real SDL: the upload limit and a new link's default
- * expiry and permission, as one form with a Save.
+ * expiry and permission and the CDN list, as one form with a Save.
  */
 
 type ServerOptions = Parameters<typeof shareLinkServer>[2];
@@ -20,6 +20,8 @@ const BOUND_BYTES = 53_687_091_200;
 const BOUND_MIB = 51_200;
 /** A default expiry no preset covers. */
 const CUSTOM_HOURS = 36;
+/** The CDNs a new instance allows, as the field shows them. */
+const SHIPPED_CDNS = 'cdnjs.cloudflare.com\ncdn.jsdelivr.net\nunpkg.com';
 
 /**
  * A story's server.
@@ -44,6 +46,10 @@ type Story = StoryObj<typeof meta>;
 /** The upload limit field. */
 const uploadField = (canvas: ReturnType<typeof within>) => canvas.getByRole('spinbutton', { name: /Largest upload/ });
 
+/** The CDN list. */
+const cdnField = (canvas: ReturnType<typeof within>) =>
+  canvas.findByRole('textbox', { name: 'CDNs for artifact pages' });
+
 /** It opens on what is saved, with the bounds said, and Save waits for a change. */
 export const Opens: Story = {
   play: async ({ canvas }) => {
@@ -53,6 +59,7 @@ export const Opens: Story = {
     await expect(expiry.getByRole('button', { name: '1 day' })).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas.getByText(/7 days is the most S3 allows/)).toBeInTheDocument();
     await expect(canvas.getByRole('radio', { name: /Download/ })).toBeChecked();
+    await expect(await cdnField(canvas)).toHaveValue(SHIPPED_CDNS);
     await expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled();
   },
 };
@@ -73,10 +80,58 @@ export const Saves: Story = {
 
     await expect(await canvas.findByText('Saved')).toBeInTheDocument();
     await expect(saving.server.calls.updateAppSettings).toEqual([
-      { maxUploadBytes: RAISED_LIMIT_BYTES, defaultLinkExpiryHours: 72, defaultLinkPermission: 'view' },
+      {
+        maxUploadBytes: RAISED_LIMIT_BYTES,
+        defaultLinkExpiryHours: 72,
+        defaultLinkPermission: 'view',
+        artifactCdnHosts: SHIPPED_CDNS.split('\n'),
+      },
     ]);
     await waitFor(() => expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled());
     await expect(uploadField(canvas)).toHaveValue(RAISED_LIMIT_MIB);
+  },
+};
+
+const editingCdns = served();
+/** A host added to the CDN list is saved with the rest of it. */
+export const SavesCdns: Story = {
+  parameters: editingCdns.parameters,
+  play: async ({ canvas }) => {
+    const field = await cdnField(canvas);
+    await userEvent.type(field, '\n\ncdn.example.com');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+
+    await expect(await canvas.findByText('Saved')).toBeInTheDocument();
+    await expect(editingCdns.server.settings.artifactCdnHosts).toEqual([
+      ...SHIPPED_CDNS.split('\n'),
+      'cdn.example.com',
+    ]);
+    await expect(field).toHaveValue(`${SHIPPED_CDNS}\ncdn.example.com`);
+  },
+};
+
+const clearingCdns = served();
+/** An empty CDN list is saved as one, so pages load from no CDN. */
+export const ClearsCdns: Story = {
+  parameters: clearingCdns.parameters,
+  play: async ({ canvas }) => {
+    await userEvent.clear(await cdnField(canvas));
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+
+    await expect(await canvas.findByText('Saved')).toBeInTheDocument();
+    await expect(clearingCdns.server.settings.artifactCdnHosts).toEqual([]);
+  },
+};
+
+const badCdn = served();
+/** A line that is not a bare host is refused under the field, and nothing is sent. */
+export const CdnNotAHost: Story = {
+  parameters: badCdn.parameters,
+  play: async ({ canvas }) => {
+    await userEvent.type(await cdnField(canvas), '\nhttps://cdn.example.com');
+    await expect(await canvas.findByText(/"https:\/\/cdn\.example\.com" is not a host/)).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await expect(badCdn.server.calls.updateAppSettings).toEqual([]);
   },
 };
 

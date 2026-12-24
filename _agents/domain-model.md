@@ -188,8 +188,9 @@ the plugin `@cubicecho/better-auth-oidc-pairing`.
 
 #### App settings
 
-The owner's own limits and defaults: the largest upload, and a new share link's expiry
-and permission. Owner: `db/src/models/app-settings.ts::appSettings`,
+The owner's own limits and defaults: the largest upload, a new share link's expiry and
+permission, and the CDNs an artifact page may load scripts and styles from. Owner:
+`db/src/models/app-settings.ts::appSettings`,
 `server/src/app-settings/app-settings.ts::readAppSettings`; GraphQL type `AppSettings`.
 
 ### Buckets
@@ -309,8 +310,10 @@ was made for. Owner: `server/src/share-links/state.ts::ShareLinkState`.
 
 A published document's permanent address, `/a/` and its id, which opens for anyone who can
 reach the server and never expires. It is closed while the document is not published, and
-publishing again opens the same address. The server streams the file from its bucket. Owner:
-`server/src/documents/artifact.ts::createArtifactRouter`; GraphQL `Document.artifactUrl`.
+publishing again opens the same address. The server streams the file from its bucket. A page
+runs its scripts walled off from the app and from other pages, with no cookies or storage.
+Owner: `server/src/documents/artifact.ts::createArtifactRouter`,
+`server/src/http/artifact-policy.ts::artifactPolicy`; GraphQL `Document.artifactUrl`.
 
 ### Agents
 
