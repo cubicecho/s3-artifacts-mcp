@@ -61,6 +61,32 @@ const contentTypeSchema = z
   );
 
 /**
+ * A file's size, checked against an upload cap.
+ *
+ * @param maxBytes - The largest file accepted, in bytes.
+ * @returns The schema.
+ */
+function sizeSchema(maxBytes: number) {
+  return z
+    .number()
+    .int('The size must be a whole number of bytes.')
+    .positive('The file is empty.')
+    .max(maxBytes, `The file is larger than the ${describeBytes(maxBytes)} upload limit.`);
+}
+
+/**
+ * Refuses new contents for a document that are empty or past the owner's upload limit.
+ *
+ * @param ctx - The request.
+ * @param size - Their length, in bytes.
+ * @throws BAD_USER_INPUT when they are.
+ */
+export async function requireUploadSize(ctx: Context, size: number): Promise<void> {
+  const limit = uploadLimitOf(await readAppSettings(ctx.db, requireAuth(ctx)));
+  parseOrThrow(sizeSchema(limit), size);
+}
+
+/**
  * What a new upload declares, checked against an upload cap.
  *
  * @param maxBytes - The largest file accepted, in bytes.
@@ -70,11 +96,7 @@ function uploadSchema(maxBytes: number) {
   return z.object({
     filename: filenameSchema,
     contentType: contentTypeSchema,
-    size: z
-      .number()
-      .int('The size must be a whole number of bytes.')
-      .positive('The file is empty.')
-      .max(maxBytes, `The file is larger than the ${describeBytes(maxBytes)} upload limit.`),
+    size: sizeSchema(maxBytes),
   });
 }
 

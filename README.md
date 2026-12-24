@@ -114,9 +114,9 @@ endpoint is the field people get wrong**: read
 
 **4. Connect Claude Code.** Make a key in **Settings → API keys** with
 **New key**; it is shown once. In **Settings → MCP**, turn on **Reachable over
-MCP** for the bucket, and **Writable** so the agent can upload and share. Copy
-the Claude Code command shown under the bucket, put your key in it, and run it
-where Claude Code runs:
+MCP** for the bucket, and **Writable** so the agent can upload, update text
+documents and share. Copy the Claude Code command shown under the bucket, put
+your key in it, and run it where Claude Code runs:
 
 ```bash
 claude mcp add --transport http artifacts http://nas.local:3005/mcp/b/artifacts \
@@ -217,10 +217,11 @@ with MCP off answer the same 404.
 The tools are `list_documents`, `get_document` and `list_tags` on every bucket
 (text up to 256 KiB comes back as text, an image or PDF up to 10 MiB as an
 embedded resource), and on a writable one `upload_document`, `create_upload`,
-`complete_upload`, `create_share_link` and `tag_document`. Tags are named, not
+`complete_upload`, `create_share_link`, `tag_document` and `update_document`. Tags are named, not
 picked by id: a name matches ignoring case, and one you have no tag for is
 made. `list_documents` filters by `tags` with `match: "any"` or `"all"`, and
-every document a tool answers carries its tags.
+every document a tool answers carries its tags and `liveVersion`, the number of
+the version it serves.
 
 ## How an agent uploads
 
@@ -259,6 +260,28 @@ tool tells the agent to give you `shareLink.url` and its expiry. A `share`
 that leaves something out takes your defaults from Settings → General (24
 hours and download, to start), and the link is listed in Settings → Share links
 as made over MCP.
+
+## How an agent updates a document
+
+`update_document` changes a text document in place. The document keeps its id, so
+its permanent URL (`/a/<id>`) shows the change on the next load:
+
+```
+update_document({ id, baseVersion: 3, edits: [{ old_str: 'Draft', new_str: 'Final' }], label })
+  → { document }   with liveVersion: 4
+```
+
+- **`edits` or `text`.** Edits apply in order, and each `old_str` must occur
+  exactly once. If one doesn't, none is made and the answer says which. `text`
+  replaces the whole document. The limits are `upload_document`'s, and only UTF-8
+  text can be updated.
+- **`baseVersion` is the `liveVersion` the agent read.** If another version has gone
+  live since, nothing is changed: the answer is an error with the code `CONFLICT`,
+  the live version's number and its text (up to 256 KiB), for the agent to merge
+  into.
+- **Earlier versions are kept.** A share link opens the version it was made for, so it
+  doesn't show the change.
+- **A document that has been updated can't be moved to another bucket** yet.
 
 ## Share links
 
@@ -552,8 +575,8 @@ npm run db:down           # stop Postgres and RustFS
 
 The integration tests run against a real bucket: the storage, the content
 routes, and the MCP acceptance test (upload with tags and a share, open the link
-with no credentials, a binary file through a presigned PUT, then a re-key and a
-404). They are skipped unless `S3AM_IT_ENDPOINT` is set, and delete every
+with no credentials, a page updated at its URL, a binary file through a presigned
+PUT, then a re-key and a 404). They are skipped unless `S3AM_IT_ENDPOINT` is set, and delete every
 object they make. Against the dev RustFS:
 
 ```bash

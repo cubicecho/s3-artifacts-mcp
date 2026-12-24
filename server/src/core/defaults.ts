@@ -216,6 +216,8 @@ export interface DocumentSettings {
   keyFilenameMaxLength: number;
   /** The longest content type an upload may declare, in characters. */
   contentTypeMaxLength: number;
+  /** The longest label a version may be given, in characters. */
+  versionLabelMaxLength: number;
 }
 
 /** The shipped values of `DocumentSettings`. */
@@ -224,6 +226,7 @@ export const DOCUMENT_DEFAULTS: Readonly<DocumentSettings> = Object.freeze({
   filenameMaxLength: 255,
   keyFilenameMaxLength: 120,
   contentTypeMaxLength: 255,
+  versionLabelMaxLength: 100,
 });
 
 /** Scanning a bucket for files already in it (`scanBucket`). */
@@ -304,6 +307,8 @@ export interface McpSettings {
   inlineBinaryBytes: number;
   /** The most UTF-8 bytes of text `upload_document` takes. A larger file goes through `create_upload`. */
   inlineUploadBytes: number;
+  /** The most edits one `update_document` applies. */
+  maxEditsPerUpdate: number;
   /** How long the presigned PUT `create_upload` hands out works. Shorter than `UPLOAD_DEFAULTS.pendingTtlMinutes`. */
   uploadUrlTtlMinutes: number;
   /** How many documents `list_documents` answers with at most, and by default. */
@@ -320,6 +325,7 @@ export const MCP_DEFAULTS: Readonly<McpSettings> = Object.freeze({
   inlineTextBytes: 262_144,
   inlineBinaryBytes: 10_485_760,
   inlineUploadBytes: 5_242_880,
+  maxEditsPerUpdate: 100,
   uploadUrlTtlMinutes: 15,
   pageSize: 50,
   maxPresignedPutBytes: 5_368_709_120,
