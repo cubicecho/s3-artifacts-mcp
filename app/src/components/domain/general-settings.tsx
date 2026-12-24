@@ -116,7 +116,8 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
     listeners: { onChange: () => setSaved(false) },
     onSubmit: async ({ value }) => {
       setRefusal(undefined);
-      let savedHosts = value.artifactCdnHosts;
+      const artifactCdnHosts = parseCdnHosts(value.artifactCdnHosts);
+      let savedHosts: readonly (string | null)[] = artifactCdnHosts;
       try {
         const { data } = await updateAppSettings({
           variables: {
@@ -124,18 +125,18 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
               maxUploadBytes: (value.maxUploadMebibytes ?? 0) * BYTES_PER_MEBIBYTE,
               defaultLinkExpiryHours: value.defaultLinkExpiryHours,
               defaultLinkPermission: permissionOf(value.defaultLinkPermission),
-              artifactCdnHosts: parseCdnHosts(value.artifactCdnHosts),
+              artifactCdnHosts,
             },
           },
         });
         // The server tidies the list, so the field shows it as it was saved.
-        savedHosts = formatCdnHosts(data?.updateAppSettings.artifactCdnHosts ?? []);
+        savedHosts = data?.updateAppSettings.artifactCdnHosts ?? artifactCdnHosts;
       } catch (error) {
         setRefusal(messageOf(error) ?? 'The server refused it');
         return;
       }
       // What was saved is the form's new starting point, so Save waits for the next change.
-      form.reset({ ...value, artifactCdnHosts: savedHosts });
+      form.reset({ ...value, artifactCdnHosts: formatCdnHosts(savedHosts) });
       setSaved(true);
     },
   });

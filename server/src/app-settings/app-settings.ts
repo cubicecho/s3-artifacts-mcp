@@ -8,8 +8,9 @@ import { expiryHoursSchema } from '../share-links/expiry.ts';
 import { isCdnHost } from './cdn-hosts.ts';
 
 // The owner's settings row: the upload limit, what a new share link gets when its maker names nothing, and the CDNs
-// artifact pages may use. Every account gets one when it is made (better-auth's `user.create.after`), and a reader that finds none makes it, so
-// no path depends on the hook having run. Each value is bounded by a group in core/defaults.ts.
+// artifact pages may use. Every account gets one when it is made (better-auth's `user.create.after`), and a reader
+// that finds none makes it, so no path depends on the hook having run. Each value is bounded by a group in
+// core/defaults.ts.
 
 const { minUploadBytes, maxUploadBytes } = UPLOAD_DEFAULTS;
 const { maxCdnHosts } = ARTIFACT_DEFAULTS;
