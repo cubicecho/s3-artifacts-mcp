@@ -15,7 +15,8 @@ const MAX_PORT = 65_535;
  * @returns true for a bare host with an optional port; false for a scheme, a path, a wildcard or a CSP keyword.
  */
 export function isCdnHost(value: string): boolean {
-  if (value.length > HOST_MAX_LENGTH) {
+  const isTooLong = value.length > HOST_MAX_LENGTH;
+  if (isTooLong) {
     return false;
   }
   const match = CDN_HOST.exec(value);

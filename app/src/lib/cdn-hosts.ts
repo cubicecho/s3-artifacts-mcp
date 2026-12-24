@@ -44,5 +44,6 @@ export function cdnHostsError(text: string, maxHosts: number): string | undefine
   if (wrong !== undefined) {
     return `"${wrong}" is not a host. Write one as cdn.example.com, with no https:// or path`;
   }
-  return hosts.length > maxHosts ? `List at most ${maxHosts} hosts` : undefined;
+  const hasTooManyHosts = hosts.length > maxHosts;
+  return hasTooManyHosts ? `List at most ${maxHosts} hosts` : undefined;
 }
