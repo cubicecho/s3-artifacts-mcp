@@ -24,8 +24,10 @@ import { utf8ContentType } from './content-types.ts';
 // hashes it and makes the document ready. A `create_upload` that is never completed is a pending row like any other,
 // so the sweeper drops it, and any object that reached its key, after `UPLOAD_DEFAULTS.pendingTtlMinutes`.
 
-const SHA256 = 'sha256';
-const HEX = 'hex';
+/** The hash a stored file is known by, as `createHash` names it. */
+export const SHA256 = 'sha256';
+/** How a hash is written, as `digest` names it. */
+export const HEX = 'hex';
 /** What a shell's single quotes cannot hold, which a quoted word closes, escapes and reopens around. */
 const SINGLE_QUOTE = /'/g;
 /** Stands for the file in the `curl` command, for the agent to replace. */
@@ -108,7 +110,8 @@ async function discard(ctx: Context, document: Document, storage: Storage): Prom
  */
 export function inlineBody(text: string, tool: string, instead: string): Buffer {
   const body = Buffer.from(text, 'utf8');
-  if (body.length > inlineUploadBytes) {
+  const isTooLargeToSend = body.length > inlineUploadBytes;
+  if (isTooLargeToSend) {
     throw new Error(
       `The text is ${body.length} bytes of UTF-8; ${tool} takes at most ${inlineUploadBytes} (${describeBytes(inlineUploadBytes)}). ${instead}`,
     );

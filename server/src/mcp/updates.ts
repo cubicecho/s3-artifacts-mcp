@@ -17,14 +17,11 @@ import type { Storage } from '../storage/storage.ts';
 import { bucketVersionNumbers, readyBucketDocument } from './access.ts';
 import { isTextLike, mayBeUtf8, utf8ContentType } from './content-types.ts';
 import { applyEdits, type TextEdit } from './edits.ts';
-import { inlineBody, storageFailure } from './uploads.ts';
+import { HEX, inlineBody, SHA256, storageFailure } from './uploads.ts';
 
 // How an agent changes a text document in place (`update_document`): the new text becomes the document's next
 // version, and goes live only while the version the agent started from still is. The version's row comes before its
 // object, as a new document's does, and an update that fails or loses a race removes both.
-
-const SHA256 = 'sha256';
-const HEX = 'hex';
 
 const { inlineUploadBytes } = MCP_DEFAULTS;
 
@@ -97,7 +94,8 @@ async function liveVersionOf(ctx: Context, bucket: Bucket, document: Document): 
  * @throws When it is too large to edit, the bucket refuses the read, or its bytes are not UTF-8.
  */
 async function readText(storage: Storage, document: Document): Promise<string> {
-  if (document.size > inlineUploadBytes) {
+  const isTooLargeToEdit = document.size > inlineUploadBytes;
+  if (isTooLargeToEdit) {
     throw new Error(
       `The document is ${describeBytes(document.size)}; update_document edits at most ${describeBytes(inlineUploadBytes)}.`,
     );

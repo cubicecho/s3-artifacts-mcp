@@ -40,7 +40,8 @@ export function applyEdits(text: string, edits: readonly TextEdit[]): string {
           'edits before it left it. Nothing was changed.',
       );
     }
-    if (others.length > 0) {
+    const isAmbiguous = others.length > 0;
+    if (isAmbiguous) {
       throw new Error(
         `${which}: its old_str was found ${others.length + 1} times. Add text around it until it matches one place ` +
           'only. Nothing was changed.',

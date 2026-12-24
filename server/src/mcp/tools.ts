@@ -243,7 +243,8 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
   const conflictAnswer = async (now: Bucket, error: StaleVersionError): Promise<ToolAnswer> => {
     const { document, message } = error;
     const data = { code: ErrorCode.Conflict, message, document: await view(now, document) };
-    if (document.size > inlineTextBytes) {
+    const isTooLargeToInline = document.size > inlineTextBytes;
+    if (isTooLargeToInline) {
       return { isError: true, data: { ...data, note: tooLargeNote(document) } };
     }
     return { isError: true, data, more: [{ type: 'text', text: (await readBytes(now, document)).toString('utf8') }] };
