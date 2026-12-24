@@ -169,19 +169,18 @@ describe('GET /a/:id', () => {
   });
 
   it.each([
-    ['another list', ['cdn.example.com', 'nas:8443']],
-    ['an empty list', []],
-  ])('allows the CDNs of %s from the next request, a 304 included', async (_case, hosts) => {
+    ['another list on a 200', ['cdn.example.com', 'nas:8443'], {}, HttpStatus.Ok],
+    ['another list on a 304', ['cdn.example.com', 'nas:8443'], { 'if-none-match': ETAG }, HttpStatus.NotModified],
+    ['an empty list on a 200', [], {}, HttpStatus.Ok],
+    ['an empty list on a 304', [], { 'if-none-match': ETAG }, HttpStatus.NotModified],
+  ])('allows the CDNs of %s from the next request', async (_case, hosts, headers, status) => {
     const { id } = await page();
     await createClient(db, owner).expectOk(SET_CDN_HOSTS, { hosts });
 
-    const whole = await open(id);
-    const unchanged = await open(id, { 'if-none-match': ETAG });
+    const response = await open(id, headers);
 
-    expect(unchanged.status).toBe(HttpStatus.NotModified);
-    for (const response of [whole, unchanged]) {
-      expect(response.headers.get('content-security-policy')).toBe(artifactPolicy(hosts));
-    }
+    expect(response.status).toBe(status);
+    expect(response.headers.get('content-security-policy')).toBe(artifactPolicy(hosts));
   });
 
   it('answers HEAD with the headers alone', async () => {
