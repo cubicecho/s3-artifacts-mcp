@@ -356,6 +356,7 @@ export function documentServer(
         maxUploadBytes: uploadLimit,
         defaultLinkExpiryHours: 24,
         defaultLinkPermission: 'download',
+        artifactCdnHosts: [],
         updatedAt: '2026-11-01T10:00:00.000Z',
       }),
       documents: (_parent: unknown, args: { where?: DocumentWhere | null }) =>
