@@ -801,7 +801,8 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
     });
 
     afterEach(async () => {
-      await db.delete(documents).where(eq(documents.id, id));
+      vi.restoreAllMocks();
+      await db.delete(documents).where(eq(documents.userId, owner));
     });
 
     it('replaces the whole text as a new live version, which the permanent URL serves', async () => {
@@ -880,22 +881,37 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       expect(await snapshot()).toEqual(before);
     });
 
-    it('refuses a file that is not UTF-8 text, and one in another bucket', async () => {
-      const text = 'x';
-      const image = await document(writableId, 'artifacts', { filename: 'a.png', contentType: 'image/png' });
-      const latin = await document(writableId, 'artifacts', {
-        filename: 'a.txt',
-        contentType: 'text/plain; charset=iso-8859-1',
-      });
-      const latinBytes = Buffer.from([0x63, 0xe9]);
-      const mislabelled = await document(writableId, 'artifacts', { filename: 'b.txt' }, latinBytes);
+    it.each([
+      ['an image', { filename: 'a.png', contentType: 'image/png' }, 'hello', { text: 'x' }, /changes text only/],
+      [
+        'text of another charset',
+        { filename: 'a.txt', contentType: 'text/plain; charset=iso-8859-1' },
+        'hello',
+        { text: 'x' },
+        /writes UTF-8 only/,
+      ],
+      [
+        'edits to bytes that are not UTF-8',
+        { filename: 'b.txt' },
+        Buffer.from([0x63, 0xe9]),
+        { edits: [{ old_str: 'c', new_str: 'k' }] },
+        /not UTF-8/,
+      ],
+    ])('refuses %s', async (_name, values, body, args, message) => {
+      const refused = await document(writableId, 'artifacts', values, body);
+
+      const answer = await call(client, 'update_document', { id: refused.id, baseVersion: 1, ...args });
+
+      expect(answer).toMatchObject({ isError: true, text: expect.stringMatching(message) });
+      expect(await listVersions(db, refused.id)).toHaveLength(1);
+    });
+
+    it('answers a document in another bucket as a missing one', async () => {
       const notes = await document(readOnlyId, 'notes', { filename: 'Notes.txt' });
-      const update = (args: Record<string, unknown>) => call(client, 'update_document', { baseVersion: 1, ...args });
-      expect((await update({ id: image.id, text })).text).toMatch(/changes text only/);
-      expect((await update({ id: latin.id, text })).text).toMatch(/writes UTF-8 only/);
-      expect((await update({ id: mislabelled.id, edits: [{ old_str: 'c', new_str: 'k' }] })).text).toMatch(/not UTF-8/);
-      expect(await update({ id: notes.id, text })).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
-      await db.delete(documents).where(inArray(documents.id, [image.id, latin.id, mislabelled.id, notes.id]));
+
+      const answer = await call(client, 'update_document', { id: notes.id, text: 'x', baseVersion: 1 });
+
+      expect(answer).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
     });
 
     it('leaves the live version alone when the bucket refuses the PUT', async () => {
