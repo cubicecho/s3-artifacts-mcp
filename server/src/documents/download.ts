@@ -124,7 +124,7 @@ export function parseRange(header: string | undefined, size: number): RangeReque
 }
 
 /**
- * The headers an answer with a document's bytes is built from. The artifact route sets its own `cache-control`.
+ * The headers an answer with a document's bytes is built from. The artifact route replaces the policies and `cache-control`.
  *
  * @param document - The document.
  * @param download - Whether it is sent as an attachment.

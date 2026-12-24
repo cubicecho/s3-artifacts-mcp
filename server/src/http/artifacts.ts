@@ -2,6 +2,7 @@ import type { Express, Request, Router } from 'express';
 import { isHostOf } from '../core/config.ts';
 import { ErrorCode } from '../core/errors.ts';
 import { HttpStatus } from '../core/wire.ts';
+import { artifactPolicy } from './artifact-policy.ts';
 import { RouteError, sendRouteError } from './route-error.ts';
 
 /** Everything under here is an artifact page, or a 404. */
@@ -9,6 +10,13 @@ export const ARTIFACT_PREFIX = '/a';
 
 /** The one refusal every path on the wrong host gets, which doesn't say that the host was the reason. */
 const NOT_FOUND = new RouteError(HttpStatus.NotFound, ErrorCode.NotFound, 'Not found.');
+
+/** What every answer under `ARTIFACT_PREFIX` starts from, refusals included. A document's own policy adds the CDNs. */
+const BASE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  'content-security-policy': artifactPolicy([]),
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+});
 
 /** What the split between the app's host and the content host is built from. */
 export interface ArtifactMount {
@@ -34,6 +42,7 @@ export function mountArtifacts(app: Express, { origin, routes }: ArtifactMount):
   app.use(
     ARTIFACT_PREFIX,
     (req, res, next) => {
+      res.set(BASE_HEADERS);
       const isOnAppHost = origin !== null && !isOnContentHost(req);
       if (isOnAppHost) {
         sendRouteError(res, NOT_FOUND);

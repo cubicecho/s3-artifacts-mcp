@@ -1,15 +1,17 @@
 import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
+import { APP_SETTINGS_DEFAULTS } from '@cubicecho/s3-artifacts-mcp-db/defaults';
 import { buckets, type Document, DocumentStatus } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus } from '../../core/wire.ts';
-import { SANDBOX_POLICY } from '../../documents/download.ts';
 import { createApp } from '../../http/app.ts';
+import { artifactPolicy } from '../../http/artifact-policy.ts';
 import {
   closeTestDb,
+  createClient,
   createTestAuth,
   createTestDb,
   createTestStorageDeps,
@@ -31,6 +33,12 @@ const PAGE = Buffer.from('<!doctype html><h1>Quarterly report</h1>');
 const PAGE_SHA256 = createHash('sha256').update(PAGE).digest('hex');
 const ETAG = `"${PAGE_SHA256}"`;
 const OTHER_ETAG = `"${'0'.repeat(PAGE_SHA256.length)}"`;
+/** The policy of a document whose owner never changed the CDN list. */
+const SHIPPED_POLICY = artifactPolicy(APP_SETTINGS_DEFAULTS.artifactCdnHosts);
+/** The policy of an answer that is no document. */
+const BARE_POLICY = artifactPolicy([]);
+const SET_CDN_HOSTS =
+  'mutation ($hosts: [String!]!) { updateAppSettings(input: { artifactCdnHosts: $hosts }) { artifactCdnHosts } }';
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 const NOT_FOUND_BODY = JSON.stringify({ error: { code: ErrorCode.NotFound, message: 'Not found.' } });
 
@@ -101,9 +109,79 @@ describe('GET /a/:id', () => {
       'content-disposition': `inline; filename="report.html"; filename*=UTF-8''report.html`,
       'cache-control': 'no-cache',
       'x-content-type-options': 'nosniff',
-      'content-security-policy': SANDBOX_POLICY,
+      'content-security-policy': SHIPPED_POLICY,
+      'referrer-policy': 'no-referrer',
+      'cross-origin-resource-policy': 'cross-origin',
       etag: ETAG,
     });
+  });
+
+  describe('sends the sandbox, nosniff and no-referrer', () => {
+    /** Expects the headers every answer under /a has, with this policy. */
+    function expectWalledOff(response: Response, policy: string): void {
+      expect(response.headers.get('content-security-policy')).toBe(policy);
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    }
+
+    it.each([
+      'text/html; charset=utf-8',
+      'image/svg+xml',
+      'image/png',
+      'application/pdf',
+      'text/plain',
+      'text/javascript',
+    ])('on %s', async (contentType) => {
+      const { id } = await page({ contentType });
+
+      expectWalledOff(await open(id), SHIPPED_POLICY);
+    });
+
+    it.each([
+      ['a part', { range: 'bytes=0-8' }, HttpStatus.PartialContent, SHIPPED_POLICY],
+      ['a 304', { 'if-none-match': ETAG }, HttpStatus.NotModified, SHIPPED_POLICY],
+      ['a range past the end', { range: 'bytes=100000-' }, HttpStatus.RangeNotSatisfiable, BARE_POLICY],
+    ])('on %s', async (_case, headers, status, policy) => {
+      const { id } = await page();
+
+      const response = await open(id, headers);
+
+      expect(response.status).toBe(status);
+      expectWalledOff(response, policy);
+    });
+
+    it('on a 404', async () => {
+      const response = await open(MISSING_ID);
+
+      expect(response.status).toBe(HttpStatus.NotFound);
+      expectWalledOff(response, BARE_POLICY);
+    });
+
+    it('on a 502', async () => {
+      const { id } = await page();
+      bucket.failures.getStream = 'AccessDenied';
+
+      const response = await open(id);
+
+      expect(response.status).toBe(HttpStatus.BadGateway);
+      expectWalledOff(response, BARE_POLICY);
+    });
+  });
+
+  it.each([
+    ['another list', ['cdn.example.com', 'nas:8443']],
+    ['an empty list', []],
+  ])('allows the CDNs of %s from the next request, a 304 included', async (_case, hosts) => {
+    const { id } = await page();
+    await createClient(db, owner).expectOk(SET_CDN_HOSTS, { hosts });
+
+    const whole = await open(id);
+    const unchanged = await open(id, { 'if-none-match': ETAG });
+
+    expect(unchanged.status).toBe(HttpStatus.NotModified);
+    for (const response of [whole, unchanged]) {
+      expect(response.headers.get('content-security-policy')).toBe(artifactPolicy(hosts));
+    }
   });
 
   it('answers HEAD with the headers alone', async () => {
