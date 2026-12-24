@@ -76,7 +76,7 @@ function shellQuote(word: string): string {
  * @param error - What the storage call threw.
  * @returns The error to throw.
  */
-function storageFailure(what: string, error: unknown): Error {
+export function storageFailure(what: string, error: unknown): Error {
   const { code } = describeStorageError(error);
   return new Error(`${what}${code === null ? '' : ` (${code})`}. Try again.`);
 }
@@ -98,6 +98,25 @@ async function discard(ctx: Context, document: Document, storage: Storage): Prom
 }
 
 /**
+ * Encodes text an agent sent inline.
+ *
+ * @param text - The text.
+ * @param tool - The tool it was sent to, for the refusal.
+ * @param instead - What to do with text this long, for the refusal.
+ * @returns Its bytes, as UTF-8.
+ * @throws When it is past `MCP_DEFAULTS.inlineUploadBytes`.
+ */
+export function inlineBody(text: string, tool: string, instead: string): Buffer {
+  const body = Buffer.from(text, 'utf8');
+  if (body.length > inlineUploadBytes) {
+    throw new Error(
+      `The text is ${body.length} bytes of UTF-8; ${tool} takes at most ${inlineUploadBytes} (${describeBytes(inlineUploadBytes)}). ${instead}`,
+    );
+  }
+  return body;
+}
+
+/**
  * Stores text the agent wrote as a new document, ready at once.
  *
  * @param ctx - The call, as the key's owner.
@@ -108,13 +127,7 @@ async function discard(ctx: Context, document: Document, storage: Storage): Prom
  *   bucket refuses the PUT.
  */
 export async function uploadText(ctx: Context, bucket: Bucket, upload: TextUpload): Promise<Document> {
-  const body = Buffer.from(upload.text, 'utf8');
-  if (body.length > inlineUploadBytes) {
-    throw new Error(
-      `The text is ${body.length} bytes of UTF-8; upload_document takes at most ${inlineUploadBytes} (${describeBytes(inlineUploadBytes)}). ` +
-        'Write it to a file and send it with create_upload instead.',
-    );
-  }
+  const body = inlineBody(upload.text, 'upload_document', 'Write it to a file and send it with create_upload instead.');
   const input = {
     bucketId: bucket.id,
     filename: upload.filename,

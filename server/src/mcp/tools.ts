@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { describeBytes } from '../app-settings/app-settings.ts';
 import type { Context } from '../core/context.ts';
 import { DOCUMENT_DEFAULTS, MCP_DEFAULTS, SHARE_LINK_DEFAULTS, TAG_DEFAULTS } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { ErrorCode, errorMessage } from '../core/errors.ts';
 import { bucketStorageFor } from '../documents/bucket-storage.ts';
 import { type CreatedShareLink, createShareLink } from '../share-links/create.ts';
 import { expiryHoursSchema } from '../share-links/expiry.ts';
@@ -27,6 +27,7 @@ import {
   TagMatch,
 } from './access.ts';
 import { isInlineBinary, isTextLike } from './content-types.ts';
+import { StaleVersionError, updateText } from './updates.ts';
 import { completeUpload, FILE_PLACEHOLDER, startUpload, uploadText } from './uploads.ts';
 
 // The tools one bucket's endpoint offers. The read tools are always there; the write tools only when the bucket is
@@ -45,15 +46,17 @@ export const WRITE_TOOLS = [
   'complete_upload',
   'create_share_link',
   'tag_document',
+  'update_document',
 ] as const;
 /** Spaces a JSON result is indented by, so an agent and a person can both read it. */
 const JSON_INDENT = 2;
 /** Where an embedded resource says it came from. */
 const RESOURCE_SCHEME = 's3a:';
 
-const { pageSize, inlineTextBytes, inlineBinaryBytes, inlineUploadBytes, uploadUrlTtlMinutes } = MCP_DEFAULTS;
+const { pageSize, inlineTextBytes, inlineBinaryBytes, inlineUploadBytes, maxEditsPerUpdate, uploadUrlTtlMinutes } =
+  MCP_DEFAULTS;
 const { maxExpiryHours, labelMaxLength } = SHARE_LINK_DEFAULTS;
-const { filenameMaxLength, contentTypeMaxLength } = DOCUMENT_DEFAULTS;
+const { filenameMaxLength, contentTypeMaxLength, versionLabelMaxLength } = DOCUMENT_DEFAULTS;
 const { nameMaxLength, maxTagsPerCall } = TAG_DEFAULTS;
 
 /** What a share link is, for a tool description. */
@@ -78,6 +81,8 @@ type ContentBlock = CallToolResult['content'][number];
 interface ToolAnswer {
   data: Record<string, unknown>;
   more?: ContentBlock[];
+  /** Set on a refusal whose data the model acts on. */
+  isError?: boolean;
 }
 
 /** The share link to make along with an upload. Anything left out takes the owner's default. */
@@ -150,8 +155,9 @@ function shareLinkView({ row, url }: CreatedShareLink): ShareLinkView {
  */
 async function run(body: () => Promise<ToolAnswer>): Promise<CallToolResult> {
   try {
-    const { data, more = [] } = await body();
+    const { data, more = [], isError = false } = await body();
     return {
+      ...(isError ? { isError } : {}),
       content: [{ type: 'text', text: JSON.stringify(data, null, JSON_INDENT) }, ...more],
       structuredContent: data,
     };
@@ -175,7 +181,8 @@ export function instructionsFor(bucket: Bucket): string {
     `${reach} To hand the user a file you made, store it here and give them a share link. ` +
     'Text you wrote yourself (markdown, HTML, CSV, JSON, code): upload_document with `share`. ' +
     'A file on disk (PDF, image, archive): create_upload, run the curl command it gives, then complete_upload with ' +
-    `\`share\`. Either upload takes \`tags\`, by name, to file it; list_tags names the ones in use. ${HAND_OVER}`
+    `\`share\`. Either upload takes \`tags\`, by name, to file it; list_tags names the ones in use. ` +
+    `To change a text document already here, update_document: its link stays the same. ${HAND_OVER}`
   );
 }
 
@@ -209,6 +216,11 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     const [shown] = await viewAll(now, [document]);
     return shown;
   };
+  /** A document's bytes. */
+  const readBytes = async (now: Bucket, document: Document): Promise<Buffer> => {
+    const storage = await bucketStorageFor(ctx, now.id);
+    return buffer(await storage.getStream(document.objectKey));
+  };
   /** Puts the tags an upload named on its new document. */
   const tagNew = async (document: Document, names: readonly string[]): Promise<void> => {
     if (names.length > 0) {
@@ -225,6 +237,16 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     }
     const link = await createShareLink(ctx, { documentId: document.id, ...share }, ShareLinkCreator.Mcp);
     return { shareLink: shareLinkView(link) };
+  };
+
+  /** The answer to an update made from a version that is not live: the live one, for the agent to merge into. */
+  const conflictAnswer = async (now: Bucket, error: StaleVersionError): Promise<ToolAnswer> => {
+    const { document, message } = error;
+    const data = { code: ErrorCode.Conflict, message, document: await view(now, document) };
+    if (document.size > inlineTextBytes) {
+      return { isError: true, data: { ...data, note: tooLargeNote(document) } };
+    }
+    return { isError: true, data, more: [{ type: 'text', text: (await readBytes(now, document)).toString('utf8') }] };
   };
 
   server.registerTool(
@@ -278,8 +300,7 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
         if (isText === false && isBinary === false) {
           return { data: { document: details, note: tooLargeNote(document) } };
         }
-        const storage = await bucketStorageFor(ctx, now.id);
-        const bytes = await buffer(await storage.getStream(document.objectKey));
+        const bytes = await readBytes(now, document);
         if (isText) {
           return { data: { document: details }, more: [{ type: 'text', text: bytes.toString('utf8') }] };
         }
@@ -423,6 +444,50 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
         const document = await readyBucketDocument(ctx.db, now, id);
         await tagByName(ctx.db, userId, document.id, names);
         return { data: { document: await view(now, document) } };
+      }),
+  );
+
+  server.registerTool(
+    'update_document',
+    {
+      title: 'Update a text document',
+      description: `Changes a text document in this bucket in place: the new text becomes its live version, and its id and permanent URL stay the same. Pass \`edits\` to change parts of it, or \`text\` to replace all of it, up to ${describeBytes(inlineUploadBytes)} of UTF-8. \`baseVersion\` is the \`liveVersion\` you read it at. If another version has gone live since, nothing is changed and the answer has code ${ErrorCode.Conflict} and the live text: merge your change into it and call again with its \`liveVersion\`. A share link made earlier keeps opening the version it was made for.`,
+      inputSchema: z.object({
+        id: z.string().describe('The document id, from list_documents'),
+        baseVersion: z.number().int().positive().describe('The `liveVersion` your change was made from'),
+        text: z.string().optional().describe('The whole new text. Leave it out when you pass `edits`'),
+        edits: z
+          .array(
+            z.object({
+              old_str: z.string().min(1).describe('Text to replace, exactly as it is, found in one place only'),
+              new_str: z.string().describe('What goes there instead. Empty removes it'),
+            }),
+          )
+          .min(1)
+          .max(maxEditsPerUpdate)
+          .optional()
+          .describe('Replacements, applied in order, each to what the ones before it left. All are made, or none'),
+        label: z
+          .string()
+          .trim()
+          .min(1)
+          .max(versionLabelMaxLength)
+          .optional()
+          .describe('A short note on what changed, kept with the version'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ id, ...update }) =>
+      run(async () => {
+        const now = await writable();
+        try {
+          return { data: { document: await view(now, await updateText(ctx, now, id, update)) } };
+        } catch (error) {
+          if (error instanceof StaleVersionError) {
+            return conflictAnswer(now, error);
+          }
+          throw error;
+        }
       }),
   );
 }
