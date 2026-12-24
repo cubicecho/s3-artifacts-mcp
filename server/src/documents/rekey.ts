@@ -69,10 +69,14 @@ async function isStored(storage: Storage, version: DocumentVersion, soFar: strin
  * @param ctx - The request.
  * @param id - The document's id, as sent.
  * @returns The document at its new key.
- * @throws NOT_FOUND for a document that is missing or someone else's; CONFLICT for one still uploading, or one
- *   re-keyed or deleted while this ran; BAD_USER_INPUT when the bucket's secret no longer decrypts; STORAGE_ERROR
- *   when the bucket refuses a check, a copy or an old object's delete. The version it was refused for is unchanged,
- *   and the message says whether an earlier one's links were already revoked.
+ * @throws NOT_FOUND for a document that is missing or someone else's.
+ * @throws CONFLICT for one still uploading, or re-keyed or deleted while this ran.
+ * @throws BAD_USER_INPUT when the bucket's secret no longer decrypts.
+ * @throws STORAGE_ERROR when the bucket refuses a check, a copy or an old object's delete.
+ *
+ * @remarks
+ * A refusal leaves the version it was for unchanged, and its message says whether an earlier version's links were
+ * already revoked.
  */
 export async function rekeyDocument(ctx: Context, id: string): Promise<Document> {
   const document = await ownDocument(ctx, id);
@@ -108,8 +112,11 @@ export async function rekeyDocument(ctx: Context, id: string): Promise<Document>
  * @param document - The version's document.
  * @param version - The version as it was read.
  * @param soFar - What the re-key has changed before this version, as the sentence that ends a refusal.
- * @throws CONFLICT when the version changed or was deleted meanwhile; STORAGE_ERROR when the bucket refuses the copy
- *   or the old object's delete. Either way the version is as it was.
+ * @throws CONFLICT when the version changed or was deleted meanwhile.
+ * @throws STORAGE_ERROR when the bucket refuses the copy or the old object's delete.
+ *
+ * @remarks
+ * A refused copy or delete leaves the version as it was.
  */
 async function rekeyVersion(
   ctx: Context,
