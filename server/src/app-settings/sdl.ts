@@ -15,6 +15,8 @@ export const APP_SETTINGS_SDL = parse(`
     minLinkExpiryHours: Int!
     "The longest a share link may last, in hours: 168 (7 days), SigV4's own limit, so no link outlives it."
     maxLinkExpiryHours: Int!
+    "The most hosts \`artifactCdnHosts\` may list."
+    maxArtifactCdnHosts: Int!
   }
 
   "What \`updateAppSettings\` changes. A field left out, or sent as null, keeps its value."
@@ -25,6 +27,11 @@ export const APP_SETTINGS_SDL = parse(`
     defaultLinkExpiryHours: Int
     "What a new share link lets its holder do when its maker names nothing."
     defaultLinkPermission: ShareLinkPermission
+    """
+    The CDNs an artifact page may load scripts and styles from, and connect to: hosts such as \`cdn.example.com\`, with
+    a port if it is not the default one. It replaces the whole list, and an empty one allows no CDN.
+    """
+    artifactCdnHosts: [String!]
   }
 
   extend type Query {
@@ -35,7 +42,8 @@ export const APP_SETTINGS_SDL = parse(`
   extend type Mutation {
     """
     Changes the caller's settings and answers them. BAD_USER_INPUT for an upload limit or a default expiry outside
-    \`appSettingsLimits\`, or an expiry that is not a whole number of hours.
+    \`appSettingsLimits\`, an expiry that is not a whole number of hours, or a CDN list that is too long or holds
+    anything but a bare host.
     """
     updateAppSettings(input: AppSettingsInput!): AppSettings!
   }
