@@ -1043,6 +1043,36 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       expect(await listVersions(db, id)).toEqual([]);
       expect([...artifacts.objects.keys()].sort()).toEqual(keys.filter((key) => key !== row.objectKey));
     });
+
+    it('leaves nothing behind when it is re-keyed while the document is being deleted', async () => {
+      const { delete: remove } = artifacts;
+      const { row, keys } = await snapshot();
+      vi.spyOn(artifacts, 'delete').mockImplementationOnce(async (asked) => {
+        await app.expectOk(REKEY, { id });
+        await remove(asked);
+      });
+
+      expect(await app.expectOk(DELETE, { id })).toEqual({ deleteDocument: true });
+
+      expect(await listVersions(db, id)).toEqual([]);
+      expect([...artifacts.objects.keys()].sort()).toEqual(keys.filter((key) => key !== row.objectKey));
+    });
+
+    it('counts what an earlier pass deleted when the bucket refuses a version that went live meanwhile', async () => {
+      const { delete: remove } = artifacts;
+      vi.spyOn(artifacts, 'delete')
+        .mockImplementationOnce(async (asked) => {
+          await ok(client, 'update_document', { id, text: 'still here', baseVersion: 1 });
+          await remove(asked);
+        })
+        .mockRejectedValueOnce(Object.assign(new Error('refused'), { name: 'SlowDown' }));
+
+      const { code, message } = await app.expectError(DELETE, { id });
+
+      expect(code).toBe(ErrorCode.StorageError);
+      expect(message).toMatch(/SlowDown.*Only 1 of its older versions/);
+      expect(await liveText()).toBe('still here');
+    });
   });
 
   describe('tags', () => {
