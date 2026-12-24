@@ -71,8 +71,8 @@ export function mountArtifacts(app: Express, { origin, routes }: ArtifactMount):
     (_req, res) => {
       sendRouteError(res, NOT_FOUND);
     },
-    answerFailure,
   );
+  app.use(ARTIFACT_PREFIX, answerFailure);
   app.use((req, res, next) => {
     if (isOnContentHost(req)) {
       sendRouteError(res, NOT_FOUND);
