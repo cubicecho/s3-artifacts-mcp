@@ -427,7 +427,7 @@ the bucket, not this database, decides whether one opens.**
   delete the old links still work, so the move is undone (row back to the old
   key, copy deleted) and STORAGE_ERROR says so: a link shown as
   revoked must really be dead. Every version is re-keyed this way, one at a time, the live one
-  first; when a later one fails, the message says some links were already revoked. A scanned file leaves the owner's key for an
+  first, passing over one that isn't live and has nothing at its key; when a later one fails, the message says some links were already revoked. A scanned file leaves the owner's key for an
   app-made one, and the confirm says so. Copies past `COPY_DEFAULTS.maxSingleCopyBytes`
   go in parts ([constraints](_agents/constraints.md#fixed)).
 - Rotating a bucket's access key kills every link signed with it; the bucket

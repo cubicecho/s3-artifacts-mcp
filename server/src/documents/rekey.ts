@@ -20,6 +20,9 @@ import { listVersions, switchVersionKey } from './versions.ts';
 //   old links still work, so the version's re-key is undone: the row goes back to the old key, the copy is deleted,
 //   and the owner is told. A link the app shows as revoked must really be dead. Deleting first would risk a version
 //   whose row names an object that is gone.
+//
+// A version that isn't live may have nothing at its key: its upload is still running, or never finished. Links are only
+// made for a live version, so it has none to revoke and is passed over.
 
 /**
  * Deletes an object a re-key no longer needs, logging rather than throwing when the bucket refuses.
@@ -37,6 +40,29 @@ async function deleteCopy(storage: Storage, documentId: string, key: string): Pr
 }
 
 /**
+ * Whether a version's bytes are in its bucket.
+ *
+ * @param storage - The document's bucket.
+ * @param version - The version as it was read.
+ * @param soFar - What the re-key has changed before this version, as the sentence that ends a refusal.
+ * @returns Whether anything is at its key.
+ * @throws STORAGE_ERROR when the bucket refuses to say.
+ */
+async function isStored(storage: Storage, version: DocumentVersion, soFar: string): Promise<boolean> {
+  try {
+    return (await storage.head(version.objectKey)) !== null;
+  } catch (error) {
+    const { code } = describeStorageError(error);
+    console.error(`[documents] re-key of ${version.documentId}: the check failed: ${errorMessage(error)}`);
+    throw withCode(
+      `The bucket could not be checked for the file${code === null ? '' : ` (${code})`}. ${soFar}`,
+      ErrorCode.StorageError,
+      { errorCode: code },
+    );
+  }
+}
+
+/**
  * Moves one of the caller's documents to new keys in its bucket, every version of it, so every share link made for
  * it stops working.
  *
@@ -45,8 +71,8 @@ async function deleteCopy(storage: Storage, documentId: string, key: string): Pr
  * @returns The document at its new key.
  * @throws NOT_FOUND for a document that is missing or someone else's; CONFLICT for one still uploading, or one
  *   re-keyed or deleted while this ran; BAD_USER_INPUT when the bucket's secret no longer decrypts; STORAGE_ERROR
- *   when the bucket refuses a copy or an old object's delete. The version it was refused for is unchanged, and the
- *   message says whether an earlier one's links were already revoked.
+ *   when the bucket refuses a check, a copy or an old object's delete. The version it was refused for is unchanged,
+ *   and the message says whether an earlier one's links were already revoked.
  */
 export async function rekeyDocument(ctx: Context, id: string): Promise<Document> {
   const document = await ownDocument(ctx, id);
@@ -64,6 +90,10 @@ export async function rekeyDocument(ctx: Context, id: string): Promise<Document>
       rekeyed === 0
         ? 'Nothing was changed.'
         : `The links to ${rekeyed} of its ${versions.length} versions were already revoked. Try again for the rest.`;
+    const hasNothingToRevoke = !isLive(version) && !(await isStored(storage, version, soFar));
+    if (hasNothingToRevoke) {
+      continue;
+    }
     await rekeyVersion(ctx, storage, document, version, soFar);
     rekeyed += 1;
   }

@@ -31,6 +31,7 @@ import { WRITE_TOOLS } from '../../mcp/tools.ts';
 import { FILE_PLACEHOLDER } from '../../mcp/uploads.ts';
 import {
   closeTestDb,
+  createClient,
   createSessionToken,
   createTestAuth,
   createTestDb,
@@ -40,6 +41,7 @@ import {
   insertBucket,
   insertDocument,
   insertLiveVersion,
+  type TestClient,
   type TestDb,
   type TestStorageDeps,
 } from '../helpers.ts';
@@ -47,6 +49,8 @@ import type { MemoryStorage } from '../memory-storage.ts';
 
 // The real app over a real socket, and the SDK's own client on each protocol era: what an agent actually does. The
 // buckets live in the in-memory backend, whose fetch answers presigned GETs and PUTs as S3 would.
+
+const REKEY = 'mutation ($id: UUID!) { rekeyDocument(id: $id) { id } }';
 
 /** What a tool answered, read the way an agent reads it. */
 interface ToolCall {
@@ -775,6 +779,8 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
   describe('updating', () => {
     const page = '<h1>Q3</h1>\n<p>Draft, café</p>\n';
     let client: Client;
+    /** The owner's own app, over the same buckets. */
+    let app: TestClient;
     let id: string;
 
     /** Everything stored for the document: its row, its versions, and every key in the bucket. */
@@ -791,6 +797,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
 
     beforeEach(async () => {
       client = await connect(SLUG.writable);
+      app = createClient(db, owner, deps);
       const uploaded = await ok(client, 'upload_document', {
         filename: 'Page.html',
         contentType: 'text/html',
@@ -988,6 +995,21 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       spy.mockRestore();
       expect(answer).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
       expect([...artifacts.objects.keys()].sort()).toEqual(keys);
+    });
+
+    it('goes live when the document is re-keyed before its bytes arrive', async () => {
+      const { upload } = artifacts;
+      const { row } = await snapshot();
+      vi.spyOn(artifacts, 'upload').mockImplementationOnce(async (...args) => {
+        await app.expectOk(REKEY, { id });
+        await upload(...args);
+      });
+
+      await ok(client, 'update_document', { id, text: 'after the re-key', baseVersion: 1 });
+
+      expect(await liveText()).toBe('after the re-key');
+      expect(artifacts.objects.has(row.objectKey)).toBe(false);
+      await expectLiveVersionCopied(db, id);
     });
   });
 

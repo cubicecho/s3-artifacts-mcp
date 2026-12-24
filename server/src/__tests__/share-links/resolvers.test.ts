@@ -426,6 +426,46 @@ describe('share links', () => {
         });
         errors.mockRestore();
       });
+
+      it('revokes the links to every stored version when an older one never got its bytes', async () => {
+        // Version 3's upload never finished, and version 4 went live after it.
+        const unstored = await insertLiveVersion(db, document);
+        const fourth = await insertLiveVersion(db, document, { size: NEW_BODY.length });
+        bucket.objects.set(fourth.objectKey, { body: NEW_BODY, contentType: 'application/pdf' });
+
+        await client().expectOk(REKEY, { id: document.id });
+
+        expect(await states()).toEqual({
+          [toFirst.id]: ShareLinkState.Revoked,
+          [toSecond.id]: ShareLinkState.Revoked,
+        });
+        const versions = await expectLiveVersionCopied(db, document.id);
+        expect(versions[2].objectKey).toBe(unstored.objectKey);
+        expect(bucket.objects.size).toBe(3);
+      });
+
+      it('says the bucket could not be checked when it refuses to look for an older version', async () => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        bucket.failures.head = 'AccessDenied';
+
+        const { code, message } = await client().expectError(REKEY, { id: document.id });
+
+        expect(code).toBe(ErrorCode.StorageError);
+        expect(message).toMatch(/could not be checked.*AccessDenied.*already revoked/);
+        errors.mockRestore();
+      });
+    });
+
+    it('refuses a document whose live version has no object, changing nothing', async () => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      bucket.objects.delete(document.objectKey);
+
+      const { code, message } = await client().expectError(REKEY, { id: document.id });
+
+      expect(code).toBe(ErrorCode.StorageError);
+      expect(message).toMatch(/refused to copy.*NoSuchKey/);
+      expect(await currentKey()).toBe(document.objectKey);
+      errors.mockRestore();
     });
 
     it('refuses a document still uploading', async () => {

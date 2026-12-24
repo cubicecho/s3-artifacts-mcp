@@ -259,7 +259,7 @@ version's number and its filename; a scanned one keeps the key it was found at. 
 #### Re-key (revoke all links)
 
 Moving the bytes of every version of a document to new keys in the same bucket, which kills every share link
-made for it. Owner: `server/src/documents/rekey.ts::rekeyDocument`.
+made for it. A version whose bytes never arrived has no links and stays where it is. Owner: `server/src/documents/rekey.ts::rekeyDocument`.
 
 #### Move
 
