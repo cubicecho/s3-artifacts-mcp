@@ -1,6 +1,6 @@
-import type { Express, Request, Router } from 'express';
+import type { ErrorRequestHandler, Express, Request, Router } from 'express';
 import { isHostOf } from '../core/config.ts';
-import { ErrorCode } from '../core/errors.ts';
+import { ErrorCode, errorMessage } from '../core/errors.ts';
 import { HttpStatus } from '../core/wire.ts';
 import { artifactPolicy } from './artifact-policy.ts';
 import { RouteError, sendRouteError } from './route-error.ts';
@@ -25,6 +25,23 @@ export interface ArtifactMount {
   /** Answers the paths under `ARTIFACT_PREFIX`, which it sees without the prefix. */
   routes: Router;
 }
+
+/**
+ * Answers what a route failed on unexpectedly with a bare 500, which keeps `BASE_HEADERS`.
+ *
+ * @param error - What the route threw. It is logged, and the reader is told nothing of it.
+ * @param _req - Unused.
+ * @param res - The response.
+ * @param next - Takes over when an answer has already started, and cuts it off.
+ */
+const answerFailure: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  console.error(`[artifacts] a page failed: ${errorMessage(error)}`);
+  res.sendStatus(HttpStatus.InternalServerError);
+};
 
 /**
  * Mounts the artifact routes on the content host and refuses everything else there.
@@ -54,6 +71,7 @@ export function mountArtifacts(app: Express, { origin, routes }: ArtifactMount):
     (_req, res) => {
       sendRouteError(res, NOT_FOUND);
     },
+    answerFailure,
   );
   app.use((req, res, next) => {
     if (isOnContentHost(req)) {

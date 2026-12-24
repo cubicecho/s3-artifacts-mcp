@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus } from '../../core/wire.ts';
 import { createApp, HEALTH_PATH } from '../../http/app.ts';
+import { artifactPolicy } from '../../http/artifact-policy.ts';
 import { mountArtifacts } from '../../http/artifacts.ts';
 import {
   closeTestDb,
@@ -142,6 +143,9 @@ describe('mountArtifacts', () => {
     const app = express();
     app.set('trust proxy', trustProxy);
     const routes = express.Router();
+    routes.get('/broken', () => {
+      throw new Error('the database is down');
+    });
     routes.get('/:id', (_req, res) => {
       res.send(PAGE);
     });
@@ -175,6 +179,24 @@ describe('mountArtifacts', () => {
     const server = await startProbe(origin);
 
     expect(await get(server, host, '/a/0')).toEqual(NOT_FOUND);
+  });
+
+  it('answers 500 to a route that fails, walled off and naming no cause', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await fetch(`http://127.0.0.1:${portOf(await startProbe(null))}/a/broken`);
+
+      expect(response.status).toBe(HttpStatus.InternalServerError);
+      expect(await response.text()).toBe('Internal Server Error');
+      expect(Object.fromEntries(response.headers)).toMatchObject({
+        'content-security-policy': artifactPolicy([]),
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+      });
+      expect(logged).toHaveBeenCalledExactlyOnceWith('[artifacts] a page failed: the database is down');
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('believes a forwarded host from a trusted hop', async () => {
