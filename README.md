@@ -114,9 +114,9 @@ endpoint is the field people get wrong**: read
 
 **4. Connect Claude Code.** Make a key in **Settings → API keys** with
 **New key**; it is shown once. In **Settings → MCP**, turn on **Reachable over
-MCP** for the bucket, and **Writable** so the agent can upload and share. Copy
-the Claude Code command shown under the bucket, put your key in it, and run it
-where Claude Code runs:
+MCP** for the bucket, and **Writable** so the agent can upload, update text
+documents and share. Copy the Claude Code command shown under the bucket, put
+your key in it, and run it where Claude Code runs:
 
 ```bash
 claude mcp add --transport http artifacts http://nas.local:3005/mcp/b/artifacts \

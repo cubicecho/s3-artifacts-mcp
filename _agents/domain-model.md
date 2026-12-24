@@ -317,13 +317,13 @@ optionally limited to some buckets. Owner: `db/src/models/auth.ts::apikeys`,
 #### MCP endpoint (enabled, writable)
 
 The address an agent connects to for one bucket. The owner turns it on per bucket, and
-makes it writable to let the agent upload, tag and share. Owner:
+makes it writable to let the agent upload, update text documents, tag and share. Owner:
 `server/src/mcp/endpoint.ts`; the `mcp_enabled` and `mcp_writable` columns.
 
 #### Tool
 
 One thing an agent can ask the endpoint to do: list, read, upload, complete an upload,
-share or tag. Owner: `server/src/mcp/tools.ts::READ_TOOLS`,
+update, share or tag. Owner: `server/src/mcp/tools.ts::READ_TOOLS`,
 `server/src/mcp/tools.ts::WRITE_TOOLS`.
 
 #### Upload URL
@@ -375,7 +375,7 @@ Runs moves in the background and recovers them after a restart. Owner:
 
 The owner sets up the instance with the setup code and adds buckets, each tested before
 it is saved and each with a slug. They mint an API key, perhaps limited to some buckets,
-and turn on a bucket's MCP endpoint, writable if the agent may upload. The agent calls a
+and turn on a bucket's MCP endpoint, writable if the agent may upload and update. The agent calls a
 tool: it uploads text inline, or asks for an upload URL and sends a file there. The
 document is pending until its bytes arrive whole, then ready, tagged by name, and given a
 share link with a permission and an expiry, signed for the bucket's public endpoint. The
