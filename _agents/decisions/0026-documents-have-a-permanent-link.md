@@ -30,7 +30,7 @@ says, as links to the raw file. It is decision D-D in the artifact issues.
 ### Consequences
 
 * Good, because a link handed over once keeps opening.
-* Bad, because the page opens for anyone who has the document's id, until visibility
-  ([#46](https://github.com/cubicecho/s3-artifacts-mcp/issues/46)) decides who may read it.
+* Bad, because the page opens for anyone who has the address, so the owner decides which
+  documents have one open ([0027](0027-a-document-is-published-or-not.md)).
 * Bad, because the traffic of anonymous readers passes through the server, and a page
   doesn't open while the server is down.

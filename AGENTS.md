@@ -247,14 +247,20 @@ healthcheck keep working. Rules that are easy to break:
 - **The host is `req.host`**, so a forwarded one counts only from a hop
   `TRUST_PROXY` allows. Compare it with `isHostOf`, which preflight uses too.
 
-**`GET /a/:id` is a document's permanent link, open to anyone who has the id**
-(`documents/artifact.ts`, [0025](_agents/decisions/0025-documents-have-a-permanent-link.md)).
-It streams with the content route's sender (`createDocumentSender`), which leaves
-access to its caller. Presigned share links stay, as links to the raw file. Rules that are easy to break:
+**`GET /a/:id` is a published document's permanent link, open with no sign-in**
+(`documents/artifact.ts`, [0026](_agents/decisions/0026-documents-have-a-permanent-link.md),
+[0027](_agents/decisions/0027-a-document-is-published-or-not.md)). The owner publishes
+and unpublishes with `setDocumentPublished`, and `Document.artifactUrl` is the address,
+null while not published. It streams with the content route's sender
+(`createDocumentSender`), which leaves access to its caller. Presigned share links stay,
+as links to the raw file. Rules that are easy to break:
 
+- **The route reads the row on every request, through `findPublishedDocument`**, before
+  it looks at `If-None-Match`. An unpublished document is then a 404 from the next
+  request, never a 304.
 - **Every id that opens nothing calls `next()`**, so an unknown or malformed id, a
-  pending upload and a file gone from its bucket get the one 404 in
-  `http/artifacts.ts`. Don't answer a 404 of its own there. A bucket that fails is a
+  document not published, a pending upload and a file gone from its bucket get the one
+  404 in `http/artifacts.ts`. Don't answer a 404 of its own there. A bucket that fails is a
   502 that doesn't say why.
 - **The `ETag` is the quoted sha256**, and a matching `If-None-Match` is a 304 without
   reading the bucket. A scanned file has no sha256, so it has no `ETag` and never a

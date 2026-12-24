@@ -45,6 +45,12 @@ export const DOCUMENTS_SDL = parse(`
     Only a \`ready\` document's URL answers. Select \`id\` beside it.
     """
     contentUrl(download: Boolean = false): String!
+    """
+    The document's permanent address, on \`ARTIFACT_ORIGIN\` or else the app's own: anyone who can reach the server
+    opens it there with no sign-in, until it is unpublished. Null when the document is not published. Select \`id\`
+    beside it.
+    """
+    artifactUrl: String
   }
 
   extend type Mutation {
@@ -58,6 +64,12 @@ export const DOCUMENTS_SDL = parse(`
     createDocumentUpload(bucketId: UUID!, filename: String!, contentType: String, size: Float!): DocumentUpload!
     "Changes a document's title. Its filename and object key stay as they are."
     renameDocument(id: UUID!, title: String!): Document!
+    """
+    Publishes a document at its \`artifactUrl\`, or unpublishes it, from the next request. It never expires, and
+    publishing it again opens the same URL. Share links are not affected. NOT_FOUND for a document that is missing or
+    someone else's; CONFLICT for publishing one still uploading.
+    """
+    setDocumentPublished(id: UUID!, published: Boolean!): Document!
     """
     Deletes a document: its object in the bucket, then its row. An object that is already gone is not an error.
     BAD_USER_INPUT when the bucket's secret can no longer be decrypted, and STORAGE_ERROR when the bucket refuses

@@ -63,7 +63,7 @@ export async function ownDocument(ctx: Context, id: unknown): Promise<Document> 
 
 /**
  * Loads a document whose bytes are in its bucket, whoever owns it. It checks nothing about the reader: a signed
- * content URL carries its own proof of access, and an artifact page opens for anyone who has the id.
+ * content URL carries its own proof of access.
  *
  * @param db - The database.
  * @param id - The id as sent.
@@ -79,6 +79,18 @@ export async function findReadyDocument(db: DB, id: unknown): Promise<Document |
     .from(documents)
     .where(and(eq(documents.id, documentId), eq(documents.status, DocumentStatus.Ready)));
   return row ?? null;
+}
+
+/**
+ * Loads a document anyone may open: ready and published, whoever owns it.
+ *
+ * @param db - The database.
+ * @param id - The id as sent.
+ * @returns The row, or null when the id is malformed or missing, or the document is not ready or not published.
+ */
+export async function findPublishedDocument(db: DB, id: unknown): Promise<Document | null> {
+  const document = await findReadyDocument(db, id);
+  return document?.published ? document : null;
 }
 
 /**

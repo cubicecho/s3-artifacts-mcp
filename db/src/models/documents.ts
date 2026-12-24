@@ -2,6 +2,7 @@ import { id } from '@cubicecho/server-kit/columns';
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   index,
   pgEnum,
   pgTable,
@@ -55,6 +56,8 @@ export const documents = pgTable(
     // Hex. Null until the upload has finished, and for a scanned file, whose bytes the server never read.
     sha256: text('sha256'),
     status: documentStatus('status').notNull().default(DocumentStatus.PendingUpload),
+    // Whether anyone who can reach the server opens it at `/a/<id>`, with no sign-in.
+    published: boolean('published').notNull().default(false),
     // The version served. Null exactly while the document is pending. The live version cannot be deleted by itself.
     liveVersionId: uuid('live_version_id').references((): AnyPgColumn => documentVersions.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

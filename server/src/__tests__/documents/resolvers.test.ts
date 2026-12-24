@@ -7,7 +7,7 @@ import {
   documentVersions,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOCUMENT_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import { DEFAULT_CONTENT_TYPE } from '../../documents/create.ts';
@@ -37,6 +37,9 @@ const CREATE = `
   }
 `;
 const RENAME = `mutation ($id: UUID!, $title: String!) { renameDocument(id: $id, title: $title) { id title filename objectKey } }`;
+const SET_PUBLISHED =
+  'mutation ($id: UUID!, $published: Boolean!) { setDocumentPublished(id: $id, published: $published) { id published artifactUrl } }';
+const PUBLISHED = 'query ($id: UUID!) { document(where: { id: { eq: $id } }) { id published artifactUrl } }';
 const DELETE = 'mutation ($id: UUID!) { deleteDocument(id: $id) }';
 const CONTENT_URL =
   'query ($id: UUID!) { document(where: { id: { eq: $id } }) { contentUrl inline: contentUrl(download: false) download: contentUrl(download: true) } }';
@@ -241,6 +244,78 @@ describe('document resolvers', () => {
       expect((await other().expectError(RENAME, { id: document.id, title: 'Mine' })).code).toBe(ErrorCode.NotFound);
       const [row] = await db.select().from(documents).where(eq(documents.id, document.id));
       expect(row.title).toBe('Quarterly report');
+    });
+  });
+
+  describe('setDocumentPublished', () => {
+    const APP_ORIGIN = 'http://docs.example.com:3005';
+    const publisher = () => createClient(db, owner, { ...options(), origin: APP_ORIGIN });
+
+    /** Makes a document whose bytes have arrived. */
+    async function ready(): Promise<string> {
+      const { document } = await start();
+      await db.update(documents).set({ status: DocumentStatus.Ready }).where(eq(documents.id, document.id));
+      return document.id;
+    }
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('finds a new document not published, with no artifact URL', async () => {
+      const id = await ready();
+      expect((await publisher().expectOk(PUBLISHED, { id })).document).toEqual({
+        id,
+        published: false,
+        artifactUrl: null,
+      });
+    });
+
+    it('publishes a document at the address the app was reached at', async () => {
+      vi.stubEnv('ARTIFACT_ORIGIN', undefined);
+      const id = await ready();
+      const published = { id, published: true, artifactUrl: `${APP_ORIGIN}/a/${id}` };
+      expect((await publisher().expectOk(SET_PUBLISHED, { id, published: true })).setDocumentPublished).toEqual(
+        published,
+      );
+      expect((await publisher().expectOk(PUBLISHED, { id })).document).toEqual(published);
+    });
+
+    it('publishes it on the content host when there is one', async () => {
+      vi.stubEnv('ARTIFACT_ORIGIN', 'https://pages.example.com/');
+      const id = await ready();
+      const { setDocumentPublished } = await publisher().expectOk(SET_PUBLISHED, { id, published: true });
+      expect(setDocumentPublished.artifactUrl).toBe(`https://pages.example.com/a/${id}`);
+    });
+
+    it('refuses to publish a document still uploading', async () => {
+      const { document } = await start();
+      const { code } = await publisher().expectError(SET_PUBLISHED, { id: document.id, published: true });
+      expect(code).toBe(ErrorCode.Conflict);
+      expect((await publisher().expectOk(PUBLISHED, { id: document.id })).document.published).toBe(false);
+    });
+
+    it('unpublishes a document that is published before its bytes arrive', async () => {
+      const { document } = await start();
+      await db.update(documents).set({ published: true }).where(eq(documents.id, document.id));
+      const { setDocumentPublished } = await publisher().expectOk(SET_PUBLISHED, { id: document.id, published: false });
+      expect(setDocumentPublished).toEqual({ id: document.id, published: false, artifactUrl: null });
+    });
+
+    it.each([true, false])(
+      'answers NOT_FOUND for someone else’s document, and leaves it alone (%s)',
+      async (published) => {
+        const id = await ready();
+        await db.update(documents).set({ published: !published }).where(eq(documents.id, id));
+        expect((await other().expectError(SET_PUBLISHED, { id, published })).code).toBe(ErrorCode.NotFound);
+        expect((await publisher().expectOk(PUBLISHED, { id })).document.published).toBe(!published);
+      },
+    );
+
+    it('refuses the unauthenticated', async () => {
+      const id = await ready();
+      const anyone = createClient(db, null, options());
+      expect((await anyone.expectError(SET_PUBLISHED, { id, published: true })).code).toBe(ErrorCode.Unauthenticated);
     });
   });
 
