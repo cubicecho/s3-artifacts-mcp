@@ -265,6 +265,21 @@ access to its caller. Presigned share links stay, as links to the raw file. Rule
 - **An `If-Range` that isn't the `ETag` drops the `Range`**, so a resumed download
   never joins two versions.
 
+**An artifact page runs scripts, in an anonymous origin of its own**
+(`http/artifact-policy.ts`). Rules that are easy to break:
+
+- **Never add `allow-same-origin`** to its sandbox: every page would share the content
+  host's origin, or the app's when there is no `ARTIFACT_ORIGIN`.
+- **`mountArtifacts` sets the policy, `nosniff` and `no-referrer` before any route
+  runs**, so refusals carry them. The document route replaces the policy with one naming
+  its owner's CDNs, on the 304 too, so an edited list reaches a page the browser kept.
+- **A document there is `Cross-Origin-Resource-Policy: cross-origin`.** With
+  `same-origin`, a page can't load a script from its own host.
+- **The CDNs are `app_settings.artifact_cdn_hosts`**, written into the header as they
+  are, so `isCdnHost` (`app-settings/cdn-hosts.ts`) takes bare hosts only. The app's
+  copy of the check is `lib/cdn-hosts.ts`.
+- `/api/documents/:id/content` keeps `SANDBOX_POLICY`, which runs no script.
+
 **Boot waits, shutdown drains.** `prepareDatabase` runs before `migrate`: it waits for
 Postgres, creates a missing database, and refuses a server older than 18 with nothing changed.
 `stopOnSignals` stops accepting, drains, then closes the database. `/healthz`
