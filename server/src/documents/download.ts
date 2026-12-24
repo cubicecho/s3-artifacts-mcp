@@ -124,12 +124,13 @@ export function parseRange(header: string | undefined, size: number): RangeReque
 }
 
 /**
- * The headers an answer with a document's bytes is built from. The artifact route replaces the policies and
- * `cache-control`.
+ * The headers an answer with a document's bytes is built from.
  *
  * @param document - The document.
  * @param download - Whether it is sent as an attachment.
  * @returns The headers.
+ * @remarks
+ * The artifact route replaces the policies and `cache-control`.
  */
 export function contentHeaders(document: Document, download: boolean): Record<string, string> {
   const essence = document.contentType.split(';')[0].trim().toLowerCase();

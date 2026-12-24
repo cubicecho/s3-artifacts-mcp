@@ -184,7 +184,8 @@ the plugin `@cubicecho/better-auth-oidc-pairing`.
 #### App settings
 
 The owner's own limits and defaults: the largest upload, a new share link's expiry and
-permission, and the CDNs an artifact page may load scripts and styles from. Owner: `db/src/models/app-settings.ts::appSettings`,
+permission, and the CDNs an artifact page may load scripts and styles from. Owner:
+`db/src/models/app-settings.ts::appSettings`,
 `server/src/app-settings/app-settings.ts::readAppSettings`; GraphQL type `AppSettings`.
 
 ### Buckets

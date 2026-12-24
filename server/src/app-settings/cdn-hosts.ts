@@ -1,7 +1,10 @@
 // The CDN hosts the owner lists for artifact pages. Each one is written into the pages' `Content-Security-Policy`
 // (http/artifact-policy.ts), where a space, a semicolon or a quote would add a source or a directive.
 
-/** A host name or IPv4 address in lower case, with an optional port. */
+/**
+ * A host name or IPv4 address in lower case, with an optional port. The settings form has its own copy, `HOST` in
+ * app/src/lib/cdn-hosts.ts, which must take every host this one does.
+ */
 const CDN_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::(?<port>\d{1,5}))?$/;
 /** The longest a host name may be in DNS, with room for `:` and a port, in characters. */
 const HOST_MAX_LENGTH = 259;

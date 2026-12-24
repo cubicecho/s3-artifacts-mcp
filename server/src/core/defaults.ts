@@ -276,7 +276,7 @@ export const TAG_DEFAULTS: Readonly<TagSettings> = Object.freeze({
 
 /** What an artifact page (`/a/:id`) may load. The CDNs themselves are the owner's `app_settings.artifact_cdn_hosts`. */
 export interface ArtifactSettings {
-  /** The most CDN hosts the owner may list. Every answer under `/a` names each of them three times in one header. */
+  /** The most CDN hosts the owner may list. A document's answer (200, 206, 304) names each three times in one header. */
   maxCdnHosts: number;
 }
 

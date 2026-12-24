@@ -394,8 +394,8 @@ that predates the table, and `readAppSettings` makes it if it is somehow gone,
 so no path depends on the hook. Its columns' defaults are
 `APP_SETTINGS_DEFAULTS` in `db/src/defaults.ts`; the bounds every value is
 checked against are in `core/defaults.ts` (`UPLOAD_DEFAULTS.min/maxUploadBytes`,
-`SHARE_LINK_DEFAULTS.min/maxExpiryHours`) and reach the app through
-`appSettingsLimits`. A new setting is a column, a bound in a defaults group,
+`SHARE_LINK_DEFAULTS.min/maxExpiryHours`, `ARTIFACT_DEFAULTS.maxCdnHosts`) and reach
+the app through `appSettingsLimits`. A new setting is a column, a bound in a defaults group,
 and a field on `updateAppSettings`, never an env var. The cache keys
 `AppSettings` by `userId` (`TYPE_POLICIES` in `lib/apollo.ts`), so select it.
 

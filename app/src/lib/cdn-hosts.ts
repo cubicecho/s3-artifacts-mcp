@@ -32,11 +32,13 @@ export function formatCdnHosts(hosts: readonly (string | null)[]): string {
 }
 
 /**
- * What is wrong with a list as typed. The server checks it too.
+ * What is wrong with a list as typed.
  *
  * @param text - The field's text.
  * @param maxHosts - The most hosts the server takes.
  * @returns The problem, or undefined when there is none.
+ * @remarks
+ * The server checks it too.
  */
 export function cdnHostsError(text: string, maxHosts: number): string | undefined {
   const hosts = parseCdnHosts(text);
