@@ -182,7 +182,7 @@ export function instructionsFor(bucket: Bucket): string {
     'Text you wrote yourself (markdown, HTML, CSV, JSON, code): upload_document with `share`. ' +
     'A file on disk (PDF, image, archive): create_upload, run the curl command it gives, then complete_upload with ' +
     `\`share\`. Either upload takes \`tags\`, by name, to file it; list_tags names the ones in use. ` +
-    `To change a text document already here, update_document: its link stays the same. ${HAND_OVER}`
+    `To change a text document already here, update_document. Its permanent URL stays the same; a share link keeps the old text. ${HAND_OVER}`
   );
 }
 
