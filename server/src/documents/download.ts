@@ -129,6 +129,7 @@ export function parseRange(header: string | undefined, size: number): RangeReque
  * @param document - The document.
  * @param download - Whether it is sent as an attachment.
  * @returns The headers.
+ *
  * @remarks
  * The artifact route replaces the policies and `cache-control`.
  */

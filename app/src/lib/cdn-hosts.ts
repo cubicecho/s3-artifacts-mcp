@@ -37,6 +37,7 @@ export function formatCdnHosts(hosts: readonly (string | null)[]): string {
  * @param text - The field's text.
  * @param maxHosts - The most hosts the server takes.
  * @returns The problem, or undefined when there is none.
+ *
  * @remarks
  * The server checks it too.
  */
