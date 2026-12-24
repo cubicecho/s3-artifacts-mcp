@@ -512,6 +512,7 @@ to break:
   `makeVersionLive` switches the document after it. Both take the document as it was read
   and refuse once its live version or bucket has changed. Discarding a version drops its
   row before its object: the foreign key refuses a live one, so its bytes are never deleted.
+  The object is at the key the dropped row held, which a re-key may have changed since the claim.
 - **`liveVersion` goes by the row whose bytes are answered** (`bucketVersionNumbers`), never
   by what is live now: a newer number beside older text would let an agent overwrite a
   change it never saw. A stale `baseVersion` is an `isError` result with `code: CONFLICT`

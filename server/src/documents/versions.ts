@@ -238,9 +238,14 @@ export function makeVersionLive(db: DB, base: Document, versionId: string): Prom
  *
  * @param db - The database.
  * @param versionId - The version. A live one is refused by its document's foreign key.
+ * @returns The key it was at, which a re-key may have changed since it was claimed. Null when it was gone already.
  */
-export async function dropVersion(db: DB, versionId: string): Promise<void> {
-  await db.delete(documentVersions).where(eq(documentVersions.id, versionId));
+export async function dropVersion(db: DB, versionId: string): Promise<string | null> {
+  const [dropped] = await db
+    .delete(documentVersions)
+    .where(eq(documentVersions.id, versionId))
+    .returning({ objectKey: documentVersions.objectKey });
+  return dropped?.objectKey ?? null;
 }
 
 /**

@@ -1013,6 +1013,23 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       await expectLiveVersionCopied(db, id);
     });
 
+    it('leaves nothing of a losing update whose version was re-keyed', async () => {
+      const { upload } = artifacts;
+      vi.spyOn(artifacts, 'upload').mockImplementationOnce(async (...args) => {
+        await upload(...args);
+        await ok(client, 'update_document', { id, text: 'winner', baseVersion: 1 });
+        await app.expectOk(REKEY, { id });
+      });
+
+      const lost = await call(client, 'update_document', { id, text: 'loser', baseVersion: 1 });
+
+      expect(JSON.parse(lost.text)).toMatchObject({ code: ErrorCode.Conflict });
+      const versions = await listVersions(db, id);
+      expect(versions).toHaveLength(2);
+      const stored = [...artifacts.objects.values()].map(({ body }) => body.toString('utf8'));
+      expect(stored).not.toContain('loser');
+    });
+
     it('leaves nothing behind when it goes live while the document is being deleted', async () => {
       const { delete: remove } = artifacts;
       const { row, keys } = await snapshot();

@@ -143,8 +143,8 @@ function requireUtf8Text({ contentType }: Document): void {
  */
 async function discardVersion(ctx: Context, storage: Storage, version: DocumentVersion): Promise<void> {
   try {
-    await dropVersion(ctx.db, version.id);
-    await storage.delete([version.objectKey]);
+    const droppedKey = await dropVersion(ctx.db, version.id);
+    await storage.delete([droppedKey ?? version.objectKey]);
   } catch (error) {
     console.error(`[mcp] could not remove version ${version.number} of ${version.documentId}: ${errorMessage(error)}`);
   }
