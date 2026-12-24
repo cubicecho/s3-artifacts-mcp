@@ -47,4 +47,6 @@ transaction (`server/src/documents/versions.ts`).
   too.
 * Bad, because the migration is one-way: an older image run afterwards adds documents with
   no version.
-* Revisit the move rule before a document can get a second version in the app or over MCP.
+* Bad, because a document an agent has updated over MCP can't be moved to another bucket.
+  The owner kept the rule when `update_document` was added (2026-12-24); moving every
+  version is work of its own.

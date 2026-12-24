@@ -50,7 +50,7 @@ Who can change things, and through what.
 | Actor | Is | Reaches the system through | May change |
 |---|---|---|---|
 | Owner | The one person who set the instance up | A session: `/graphql` and the content routes under `/api` | Everything they own: buckets, documents, tags, share links, API keys, app settings, OIDC providers |
-| Agent | An MCP client holding an `s3a_` API key | `/mcp/b/:slug` only, for buckets with MCP on and inside the key's bucket limit | In a writable bucket: documents it uploads, their tags, and share links. In a read-only one: nothing |
+| Agent | An MCP client holding an `s3a_` API key | `/mcp/b/:slug` only, for buckets with MCP on and inside the key's bucket limit | In a writable bucket: documents it uploads, new versions of any text document there, tags, and share links. In a read-only one: nothing |
 | Recipient | Anyone holding a share link | The bucket's public endpoint, never this server | Nothing |
 | Reader | Anyone who has a ready document's id, with no session, key or token | `/a/:id` on this server, on the content host when there is one | Nothing |
 | Setup visitor | Whoever reaches an instance with no owner | The setup page, with the setup code (or within the open setup window) | Makes the owner, and may pair an OIDC provider |
@@ -77,13 +77,15 @@ stateDiagram-v2
   [*] --> ready: scanBucket finds an object no document has a version at
   pending_upload --> ready: the bytes arrive, exactly the declared size
   pending_upload --> [*]: short, long or failed body, or swept when idle too long
-  ready --> ready: rename, re-key, move, tag
+  ready --> ready: rename, re-key, move, tag, update_document
   ready --> [*]: deleteDocument (row and every version's object), or the bucket's documents forgotten
 ```
 
 Only `ready` documents are listed, shared or moved. A document is made with its version 1,
 which goes live as it becomes ready. Becoming ready is
-`server/src/documents/versions.ts::markReady`, guarded on `pending_upload`; restarting the
+`server/src/documents/versions.ts::markReady`, guarded on `pending_upload`. A later version
+comes from `server/src/mcp/updates.ts::updateText`: its row is added before its bytes and
+removed again when it doesn't go live. Restarting the
 sweep clock is `server/src/documents/rows.ts::claimPending`; the sweep is
 `server/src/documents/sweep.ts::sweepPendingUploads`.
 
@@ -139,6 +141,7 @@ expiry; used by agents until it expires or is revoked (`revokeApiKey`), both in
 | The system shall refuse to delete a live version by itself. | The `live_version_id` foreign key in `db/src/models/documents.ts` |
 | A ready document's key, size, type and hash shall be its live version's. | `server/src/documents/versions.ts`, and `switchOver` and `switchBack` in `server/src/documents/mover.ts::createDocumentMover` |
 | A document with more than one version shall not be moved to another bucket. | `server/src/documents/move.ts::moveDocument`, and `switchOver` in `server/src/documents/mover.ts::createDocumentMover` |
+| An update shall go live only while the version it was made from is still live. | `server/src/documents/versions.ts::claimVersion`, `server/src/documents/versions.ts::makeVersionLive` |
 | No document shall have two versions with the same number. | `uq_document_versions_document_id_number` in `db/src/models/document-versions.ts` |
 | No two buckets on the instance shall share a slug. | `uq_buckets_slug` in `db/src/models/buckets.ts` |
 | No owner shall have two tags whose names differ only in case. | `uq_tags_user_name` in `db/src/models/tags.ts`, checked first by `server/src/tags/names.ts::createTagRow` |

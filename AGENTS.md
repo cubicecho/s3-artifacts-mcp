@@ -504,6 +504,15 @@ to break:
   ([traps](_agents/traps.md#the-presigner-leaves-upload-headers-unsigned)). `complete_upload` heads the
   object, refuses (and removes) a size mismatch, hashes it once and calls
   `markReady`; on a ready document it answers it again.
+- **An update is a new version, and goes live only over the one it was made from**
+  (`mcp/updates.ts`). `claimVersion` adds the row, which holds the key, before the PUT;
+  `makeVersionLive` switches the document after it. Both take the document as it was read
+  and refuse once its live version or bucket has changed. Discarding a version drops its
+  row before its object: the foreign key refuses a live one, so its bytes are never deleted.
+- **`liveVersion` goes by the row whose bytes are answered** (`bucketVersionNumbers`), never
+  by what is live now: a newer number beside older text would let an agent overwrite a
+  change it never saw. A stale `baseVersion` is an `isError` result with `code: CONFLICT`
+  and the live text.
 - **Tags are named, not picked.** `upload_document` and `create_upload` take
   `tags`, and `tag_document` (a write tool) `add` and `remove`, all by name,
   matched ignoring case; a name the owner has no tag for is made
