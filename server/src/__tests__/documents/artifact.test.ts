@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
-import { buckets, type Document, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { buckets, type Document, DocumentStatus } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus } from '../../core/wire.ts';
 import { SANDBOX_POLICY } from '../../documents/download.ts';
-import { objectKeyFor } from '../../documents/keys.ts';
 import { createApp } from '../../http/app.ts';
 import {
   closeTestDb,
@@ -16,6 +15,7 @@ import {
   createTestStorageDeps,
   createUser,
   insertBucket,
+  insertDocument,
   listen,
   portOf,
   resetTestDb,
@@ -71,23 +71,16 @@ describe('GET /a/:id', () => {
    * @returns The row.
    */
   async function page(overrides: Partial<Document> = {}): Promise<Document> {
-    const id = crypto.randomUUID();
-    const [row] = await db
-      .insert(documents)
-      .values({
-        id,
-        userId: owner,
-        bucketId,
-        title: 'Report',
-        filename: 'report.html',
-        objectKey: objectKeyFor(id, 'report.html'),
-        contentType: 'text/html; charset=utf-8',
-        size: PAGE.length,
-        sha256: PAGE_SHA256,
-        status: DocumentStatus.Ready,
-        ...overrides,
-      })
-      .returning();
+    const row = await insertDocument(db, {
+      userId: owner,
+      bucketId,
+      title: 'Report',
+      filename: 'report.html',
+      contentType: 'text/html; charset=utf-8',
+      size: PAGE.length,
+      sha256: PAGE_SHA256,
+      ...overrides,
+    });
     bucket.objects.set(row.objectKey, { body: PAGE, contentType: row.contentType });
     return row;
   }
