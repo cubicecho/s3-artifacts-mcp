@@ -34,6 +34,7 @@ import {
   expectLiveVersionCopied,
   insertBucket,
   insertDocument,
+  insertLiveVersion,
   type TestDb,
   type TestStorageDeps,
 } from '../helpers.ts';
@@ -400,6 +401,28 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       expect(listed).toContainEqual(
         expect.objectContaining({ filename: 'Field notes.md', contentType: 'text/markdown' }),
       );
+    });
+
+    it('answers the live version’s number with every document', async () => {
+      const updated = await document(readOnlyId, 'notes', { filename: 'Updated.txt' });
+      const { objectKey } = await insertLiveVersion(db, updated);
+      deps.backend.bucket('notes').objects.set(objectKey, { body: Buffer.from('again'), contentType: 'text/plain' });
+      try {
+        const client = await connect(SLUG.readOnly);
+        const { documents: listed } = await ok(client, 'list_documents');
+        const numbers = (listed as { id: string; liveVersion: number }[]).map((row) => [row.id, row.liveVersion]);
+        expect(new Map(numbers as [string, number][])).toEqual(
+          new Map([
+            [updated.id, 2],
+            [newer.id, 1],
+            [older.id, 1],
+          ]),
+        );
+        const read = await ok(client, 'get_document', { id: updated.id });
+        expect(read.document).toMatchObject({ id: updated.id, liveVersion: 2 });
+      } finally {
+        await db.delete(documents).where(eq(documents.id, updated.id));
+      }
     });
 
     it('filters by title and by the start of the type, and pages with a cursor', async () => {

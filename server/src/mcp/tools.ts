@@ -19,6 +19,7 @@ import { tagByName } from '../tags/tagging.ts';
 import {
   bucketDocumentTags,
   bucketTagCounts,
+  bucketVersionNumbers,
   currentBucket,
   listBucketDocuments,
   readyBucketDocument,
@@ -109,9 +110,14 @@ type ShareLinkView = Record<string, unknown>;
  *
  * @param document - The row.
  * @param tags - The names of its tags.
- * @returns Its id, names, type, size, hash, when it was added and its tags.
+ * @param liveVersion - The number of the version it serves.
+ * @returns Its id, names, type, size, hash, when it was added, its live version's number and its tags.
  */
-function documentView(document: Document, tags: readonly string[]): Record<string, unknown> {
+function documentView(
+  document: Document,
+  tags: readonly string[],
+  liveVersion: number | undefined,
+): Record<string, unknown> {
   return {
     id: document.id,
     title: document.title,
@@ -120,6 +126,7 @@ function documentView(document: Document, tags: readonly string[]): Record<strin
     size: document.size,
     sha256: document.sha256,
     createdAt: document.createdAt.toISOString(),
+    liveVersion,
     tags,
   };
 }
@@ -188,10 +195,19 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     requireWritable(now);
     return now;
   };
-  /** A document as a tool shows it, with its tags as they are now. */
+  /** Documents as a tool shows them, with their tags as they are now. */
+  const viewAll = async (now: Bucket, rows: readonly Document[]): Promise<Record<string, unknown>[]> => {
+    const ids = rows.map(({ id }) => id);
+    const [tags, numbers] = await Promise.all([
+      bucketDocumentTags(ctx.db, now, ids),
+      bucketVersionNumbers(ctx.db, now, rows),
+    ]);
+    return rows.map((row) => documentView(row, tags.get(row.id) ?? [], numbers.get(row.liveVersionId ?? '')));
+  };
+  /** One document as a tool shows it. */
   const view = async (now: Bucket, document: Document): Promise<Record<string, unknown>> => {
-    const tags = await bucketDocumentTags(ctx.db, now, [document.id]);
-    return documentView(document, tags.get(document.id) ?? []);
+    const [shown] = await viewAll(now, [document]);
+    return shown;
   };
   /** Puts the tags an upload named on its new document. */
   const tagNew = async (document: Document, names: readonly string[]): Promise<void> => {
@@ -215,7 +231,7 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     'list_documents',
     {
       title: 'List documents',
-      description: `The documents in this bucket, newest first, ${pageSize} at most a call: id, title, filename, type, size, when each was added and its tags. When there are more, \`nextCursor\` is set: pass it as \`cursor\` for the next page.`,
+      description: `The documents in this bucket, newest first, ${pageSize} at most a call: id, title, filename, type, size, when each was added, its live version's number (\`liveVersion\`) and its tags. When there are more, \`nextCursor\` is set: pass it as \`cursor\` for the next page.`,
       inputSchema: z.object({
         title: z.string().trim().min(1).optional().describe('Only titles containing this, ignoring case'),
         contentType: z
@@ -240,13 +256,7 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
       run(async () => {
         const now = await reread();
         const page = await listBucketDocuments(ctx.db, now, { ...args, tags: parseTagNames(args.tags ?? []) });
-        const tags = await bucketDocumentTags(
-          ctx.db,
-          now,
-          page.documents.map((document) => document.id),
-        );
-        const listed = page.documents.map((document) => documentView(document, tags.get(document.id) ?? []));
-        return { data: { documents: listed, nextCursor: page.nextCursor } };
+        return { data: { documents: await viewAll(now, page.documents), nextCursor: page.nextCursor } };
       }),
   );
 
