@@ -382,6 +382,11 @@ share-link defaults, OIDC) is set in the app.
   the host people typed, with its port when that isn't the default (nginx:
   `proxy_set_header Host $http_host`). Unset, the server logs a warning at start.
   A document's page is `/a/<document id>`, and it never expires.
+- **What a page can do**: it runs its own scripts, in a sandbox with an anonymous
+  origin, so it gets no `localStorage`, `sessionStorage` or cookies, and can't read
+  the app or another page. It may load scripts and styles from its own host and the CDNs
+  listed in Settings → General (cdnjs, jsDelivr and unpkg to start with), and
+  connect only to those. Images, fonts and frames may come from anywhere.
 - **`TRUST_PROXY`**: the sign-in throttle counts attempts by client address.
   With a reverse proxy in front and this left `false`, every visitor shares the
   proxy's address and its budget; set it to the number of proxies (usually `1`).

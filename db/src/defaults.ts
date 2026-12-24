@@ -19,6 +19,8 @@ export interface AppSettingsSettings {
   defaultLinkExpiryHours: number;
   /** What a share link lets its holder do when its maker names nothing. */
   defaultLinkPermission: 'view' | 'download';
+  /** The CDNs an artifact page may load scripts and styles from, and connect to: bare hosts, each with an optional port. */
+  artifactCdnHosts: readonly string[];
 }
 
 /** The shipped values of `AppSettingsSettings`: the columns' defaults. */
@@ -26,4 +28,5 @@ export const APP_SETTINGS_DEFAULTS: Readonly<AppSettingsSettings> = Object.freez
   maxUploadBytes: 104_857_600,
   defaultLinkExpiryHours: 24,
   defaultLinkPermission: 'download',
+  artifactCdnHosts: Object.freeze(['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com']),
 });

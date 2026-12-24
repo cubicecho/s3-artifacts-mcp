@@ -274,6 +274,17 @@ export const TAG_DEFAULTS: Readonly<TagSettings> = Object.freeze({
   ]),
 });
 
+/** What an artifact page (`/a/:id`) may load. The CDNs themselves are the owner's `app_settings.artifact_cdn_hosts`. */
+export interface ArtifactSettings {
+  /** The most CDN hosts the owner may list. A document's answer (200, 206, 304) names each three times in one header. */
+  maxCdnHosts: number;
+}
+
+/** The shipped values of `ArtifactSettings`. */
+export const ARTIFACT_DEFAULTS: Readonly<ArtifactSettings> = Object.freeze({
+  maxCdnHosts: 20,
+});
+
 /** Reading a document's bytes through the server (`GET /api/documents/:id/content`). */
 export interface ContentSettings {
   /** How long a signed content URL (`Document.contentUrl`) works, for elements that cannot send a session. */

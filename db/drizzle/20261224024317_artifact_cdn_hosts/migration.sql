@@ -1,0 +1,1 @@
+ALTER TABLE "app_settings" ADD COLUMN "artifact_cdn_hosts" text[] DEFAULT '{cdnjs.cloudflare.com,cdn.jsdelivr.net,unpkg.com}'::text[] NOT NULL;
