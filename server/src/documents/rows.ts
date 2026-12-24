@@ -82,15 +82,15 @@ export async function findReadyDocument(db: DB, id: unknown): Promise<Document |
 }
 
 /**
- * Loads a document anyone may open: ready and shared, whoever owns it.
+ * Loads a document anyone may open: ready and published, whoever owns it.
  *
  * @param db - The database.
  * @param id - The id as sent.
- * @returns The row, or null when the id is malformed or missing, or the document is not ready or not shared.
+ * @returns The row, or null when the id is malformed or missing, or the document is not ready or not published.
  */
-export async function findSharedDocument(db: DB, id: unknown): Promise<Document | null> {
+export async function findPublishedDocument(db: DB, id: unknown): Promise<Document | null> {
   const document = await findReadyDocument(db, id);
-  return document?.shared ? document : null;
+  return document?.published ? document : null;
 }
 
 /**

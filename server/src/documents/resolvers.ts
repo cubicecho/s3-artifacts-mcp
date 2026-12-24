@@ -20,7 +20,7 @@ import { DOCUMENTS_SDL } from './sdl.ts';
 import { listVersions } from './versions.ts';
 
 // The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting,
-// sharing at an artifact page (artifact.ts), and re-keying to revoke share links (rekey.ts). Reads are the
+// publishing at an artifact page (artifact.ts), and re-keying to revoke share links (rekey.ts). Reads are the
 // generated `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through the
 // content routes (upload.ts, download.ts), never through GraphQL.
 
@@ -76,9 +76,9 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
   };
 
   documentFields.artifactUrl.resolve = async (parent: { id?: unknown }, _args: unknown, context: Context) => {
-    // The parent holds only the selected columns, which may not include `shared`.
+    // The parent holds only the selected columns, which may not include `published`.
     const row = await ownDocument(context, parentIdOf(parent, 'Document.artifactUrl'));
-    return row.shared ? artifactUrl(row.id, context.origin) : null;
+    return row.published ? artifactUrl(row.id, context.origin) : null;
   };
 
   uploadFields.document.resolve = (
@@ -112,20 +112,20 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     return selectDocument(context, info, row.id);
   };
 
-  mutations.setDocumentShared.resolve = async (
+  mutations.setDocumentPublished.resolve = async (
     _parent: unknown,
-    args: { id: string; shared: boolean },
+    args: { id: string; published: boolean },
     context: Context,
     info: GraphQLResolveInfo,
   ) => {
     const row = await ownDocument(context, args.id);
-    const isSharedTooEarly = args.shared && row.status !== DocumentStatus.Ready;
-    if (isSharedTooEarly) {
-      throw conflict('The upload has not finished, so there is nothing to share yet.');
+    const isPublishedTooEarly = args.published && row.status !== DocumentStatus.Ready;
+    if (isPublishedTooEarly) {
+      throw conflict('The upload has not finished, so there is nothing to publish yet.');
     }
     await context.db
       .update(documents)
-      .set({ shared: args.shared })
+      .set({ published: args.published })
       .where(and(eq(documents.id, row.id), eq(documents.userId, row.userId)));
     return selectDocument(context, info, row.id);
   };

@@ -57,7 +57,7 @@ export const documents = pgTable(
     sha256: text('sha256'),
     status: documentStatus('status').notNull().default(DocumentStatus.PendingUpload),
     // Whether anyone who can reach the server opens it at `/a/<id>`, with no sign-in.
-    shared: boolean('shared').notNull().default(false),
+    published: boolean('published').notNull().default(false),
     // The version served. Null exactly while the document is pending. The live version cannot be deleted by itself.
     liveVersionId: uuid('live_version_id').references((): AnyPgColumn => documentVersions.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

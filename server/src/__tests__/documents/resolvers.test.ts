@@ -37,9 +37,9 @@ const CREATE = `
   }
 `;
 const RENAME = `mutation ($id: UUID!, $title: String!) { renameDocument(id: $id, title: $title) { id title filename objectKey } }`;
-const SET_SHARED =
-  'mutation ($id: UUID!, $shared: Boolean!) { setDocumentShared(id: $id, shared: $shared) { id shared artifactUrl } }';
-const SHARING = 'query ($id: UUID!) { document(where: { id: { eq: $id } }) { id shared artifactUrl } }';
+const SET_PUBLISHED =
+  'mutation ($id: UUID!, $published: Boolean!) { setDocumentPublished(id: $id, published: $published) { id published artifactUrl } }';
+const PUBLISHED = 'query ($id: UUID!) { document(where: { id: { eq: $id } }) { id published artifactUrl } }';
 const DELETE = 'mutation ($id: UUID!) { deleteDocument(id: $id) }';
 const CONTENT_URL =
   'query ($id: UUID!) { document(where: { id: { eq: $id } }) { contentUrl inline: contentUrl(download: false) download: contentUrl(download: true) } }';
@@ -247,9 +247,9 @@ describe('document resolvers', () => {
     });
   });
 
-  describe('setDocumentShared', () => {
+  describe('setDocumentPublished', () => {
     const APP_ORIGIN = 'http://docs.example.com:3005';
-    const sharer = () => createClient(db, owner, { ...options(), origin: APP_ORIGIN });
+    const publisher = () => createClient(db, owner, { ...options(), origin: APP_ORIGIN });
 
     /** Makes a document whose bytes have arrived. */
     async function ready(): Promise<string> {
@@ -262,54 +262,60 @@ describe('document resolvers', () => {
       vi.unstubAllEnvs();
     });
 
-    it('finds a new document not shared, with no artifact URL', async () => {
+    it('finds a new document not published, with no artifact URL', async () => {
       const id = await ready();
-      expect((await sharer().expectOk(SHARING, { id })).document).toEqual({ id, shared: false, artifactUrl: null });
+      expect((await publisher().expectOk(PUBLISHED, { id })).document).toEqual({
+        id,
+        published: false,
+        artifactUrl: null,
+      });
     });
 
-    it('shares a document at the address the app was reached at', async () => {
+    it('publishes a document at the address the app was reached at', async () => {
       vi.stubEnv('ARTIFACT_ORIGIN', undefined);
       const id = await ready();
-      const shared = { id, shared: true, artifactUrl: `${APP_ORIGIN}/a/${id}` };
-      expect((await sharer().expectOk(SET_SHARED, { id, shared: true })).setDocumentShared).toEqual(shared);
-      expect((await sharer().expectOk(SHARING, { id })).document).toEqual(shared);
+      const published = { id, published: true, artifactUrl: `${APP_ORIGIN}/a/${id}` };
+      expect((await publisher().expectOk(SET_PUBLISHED, { id, published: true })).setDocumentPublished).toEqual(
+        published,
+      );
+      expect((await publisher().expectOk(PUBLISHED, { id })).document).toEqual(published);
     });
 
-    it('shares it on the content host when there is one', async () => {
+    it('publishes it on the content host when there is one', async () => {
       vi.stubEnv('ARTIFACT_ORIGIN', 'https://pages.example.com/');
       const id = await ready();
-      const { setDocumentShared } = await sharer().expectOk(SET_SHARED, { id, shared: true });
-      expect(setDocumentShared.artifactUrl).toBe(`https://pages.example.com/a/${id}`);
+      const { setDocumentPublished } = await publisher().expectOk(SET_PUBLISHED, { id, published: true });
+      expect(setDocumentPublished.artifactUrl).toBe(`https://pages.example.com/a/${id}`);
     });
 
-    it('refuses to share a document still uploading', async () => {
+    it('refuses to publish a document still uploading', async () => {
       const { document } = await start();
-      const { code } = await sharer().expectError(SET_SHARED, { id: document.id, shared: true });
+      const { code } = await publisher().expectError(SET_PUBLISHED, { id: document.id, published: true });
       expect(code).toBe(ErrorCode.Conflict);
-      expect((await sharer().expectOk(SHARING, { id: document.id })).document.shared).toBe(false);
+      expect((await publisher().expectOk(PUBLISHED, { id: document.id })).document.published).toBe(false);
     });
 
-    it('unshares a document that is shared before its bytes arrive', async () => {
+    it('unpublishes a document that is published before its bytes arrive', async () => {
       const { document } = await start();
-      await db.update(documents).set({ shared: true }).where(eq(documents.id, document.id));
-      const { setDocumentShared } = await sharer().expectOk(SET_SHARED, { id: document.id, shared: false });
-      expect(setDocumentShared).toEqual({ id: document.id, shared: false, artifactUrl: null });
+      await db.update(documents).set({ published: true }).where(eq(documents.id, document.id));
+      const { setDocumentPublished } = await publisher().expectOk(SET_PUBLISHED, { id: document.id, published: false });
+      expect(setDocumentPublished).toEqual({ id: document.id, published: false, artifactUrl: null });
     });
 
     it.each([true, false])(
       'answers NOT_FOUND for someone else’s document, and leaves it alone (%s)',
-      async (shared) => {
+      async (published) => {
         const id = await ready();
-        await db.update(documents).set({ shared: !shared }).where(eq(documents.id, id));
-        expect((await other().expectError(SET_SHARED, { id, shared })).code).toBe(ErrorCode.NotFound);
-        expect((await sharer().expectOk(SHARING, { id })).document.shared).toBe(!shared);
+        await db.update(documents).set({ published: !published }).where(eq(documents.id, id));
+        expect((await other().expectError(SET_PUBLISHED, { id, published })).code).toBe(ErrorCode.NotFound);
+        expect((await publisher().expectOk(PUBLISHED, { id })).document.published).toBe(!published);
       },
     );
 
     it('refuses the unauthenticated', async () => {
       const id = await ready();
       const anyone = createClient(db, null, options());
-      expect((await anyone.expectError(SET_SHARED, { id, shared: true })).code).toBe(ErrorCode.Unauthenticated);
+      expect((await anyone.expectError(SET_PUBLISHED, { id, published: true })).code).toBe(ErrorCode.Unauthenticated);
     });
   });
 

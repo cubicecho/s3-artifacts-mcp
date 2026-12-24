@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "42a83574-5c02-4990-a07e-e37a94933c3c",
+  "id": "c4c99ef1-1898-4f73-8a53-1408a5d49db4",
   "prevIds": [
     "64fd545f-22ab-4848-ae2e-33bba7bdbe7f"
   ],
@@ -13,12 +13,12 @@
         "column",
         "public",
         "documents",
-        "shared"
+        "published"
       ],
       "writes": [
-        "s|col|public.documents.shared",
-        "n|col|public.documents.shared",
-        "e|col|public.documents.shared"
+        "s|col|public.documents.published",
+        "n|col|public.documents.published",
+        "e|col|public.documents.published"
       ],
       "reads": [
         "n|tbl|public.documents",
@@ -32,7 +32,7 @@
       "row": {
         "schema": "public",
         "table": "documents",
-        "name": "shared",
+        "name": "published",
         "type": "boolean",
         "typeSchema": null,
         "notNull": true,

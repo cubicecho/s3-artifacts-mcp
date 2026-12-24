@@ -33,8 +33,8 @@ const PAGE_SHA256 = createHash('sha256').update(PAGE).digest('hex');
 const ETAG = `"${PAGE_SHA256}"`;
 const OTHER_ETAG = `"${'0'.repeat(PAGE_SHA256.length)}"`;
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
-const SET_SHARED = `
-  mutation ($id: UUID!, $shared: Boolean!) { setDocumentShared(id: $id, shared: $shared) { id artifactUrl } }
+const SET_PUBLISHED = `
+  mutation ($id: UUID!, $published: Boolean!) { setDocumentPublished(id: $id, published: $published) { id artifactUrl } }
 `;
 const NOT_FOUND_BODY = JSON.stringify({ error: { code: ErrorCode.NotFound, message: 'Not found.' } });
 
@@ -69,7 +69,7 @@ describe('GET /a/:id', () => {
   });
 
   /**
-   * Inserts a ready and shared HTML page whose bytes are in the bucket.
+   * Inserts a ready and published HTML page whose bytes are in the bucket.
    *
    * @param overrides - Columns to change.
    * @returns The row.
@@ -83,7 +83,7 @@ describe('GET /a/:id', () => {
       contentType: 'text/html; charset=utf-8',
       size: PAGE.length,
       sha256: PAGE_SHA256,
-      shared: true,
+      published: true,
       ...overrides,
     });
     bucket.objects.set(row.objectKey, { body: PAGE, contentType: row.contentType });
@@ -93,7 +93,7 @@ describe('GET /a/:id', () => {
   const open = (id: string, headers: Record<string, string> = {}, method = 'GET'): Promise<Response> =>
     fetch(`${origin}/a/${id}`, { method, headers });
 
-  it('sends a shared document to a reader with no session', async () => {
+  it('sends a published document to a reader with no session', async () => {
     const { id } = await page();
 
     const response = await open(id);
@@ -192,20 +192,20 @@ describe('GET /a/:id', () => {
     expect(response.headers.get('cache-control')).toBe('no-cache');
   });
 
-  it('stops at the request after unsharing, and opens at the same URL once shared again', async () => {
-    const { id } = await page({ shared: false });
+  it('stops at the request after unpublishing, and opens at the same URL once published again', async () => {
+    const { id } = await page({ published: false });
     const client = createClient(db, owner, { origin });
-    const setShared = async (shared: boolean): Promise<string | null> =>
-      (await client.expectOk(SET_SHARED, { id, shared })).setDocumentShared.artifactUrl;
+    const setPublished = async (published: boolean): Promise<string | null> =>
+      (await client.expectOk(SET_PUBLISHED, { id, published })).setDocumentPublished.artifactUrl;
 
-    const url = await setShared(true);
+    const url = await setPublished(true);
     expect(url).toBe(`${origin}/a/${id}`);
     expect((await open(id)).status).toBe(HttpStatus.Ok);
 
-    expect(await setShared(false)).toBeNull();
+    expect(await setPublished(false)).toBeNull();
     expect((await open(id, { 'if-none-match': ETAG })).status).toBe(HttpStatus.NotFound);
 
-    expect(await setShared(true)).toBe(url);
+    expect(await setPublished(true)).toBe(url);
     expect((await open(id)).status).toBe(HttpStatus.Ok);
   });
 
@@ -222,19 +222,19 @@ describe('GET /a/:id', () => {
       await expectNotFound(await open(id));
     });
 
-    it('for a document that is not shared', async () => {
-      const { id } = await page({ shared: false });
+    it('for a document that is not published', async () => {
+      const { id } = await page({ published: false });
 
       await expectNotFound(await open(id));
     });
 
-    it('for a document that is not shared, to a reader who still has it', async () => {
-      const { id } = await page({ shared: false });
+    it('for a document that is not published, to a reader who still has it', async () => {
+      const { id } = await page({ published: false });
 
       await expectNotFound(await open(id, { 'if-none-match': ETAG }));
     });
 
-    it('for a shared document still waiting for its bytes', async () => {
+    it('for a published document still waiting for its bytes', async () => {
       const { id } = await page({ status: DocumentStatus.PendingUpload, sha256: null });
 
       await expectNotFound(await open(id));

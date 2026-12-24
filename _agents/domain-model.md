@@ -25,7 +25,7 @@ flowchart LR
   document -->|tagged with| tag[Tag]
   document -->|createShareLink| link[Share link]
   link -->|opened from the bucket| recipient[Recipient]
-  document -->|served at /a/:id while shared| page[Artifact page]
+  document -->|served at /a/:id while published| page[Artifact page]
   page -->|opened from this server| reader[Reader]
 ```
 
@@ -37,7 +37,7 @@ flowchart LR
 - **A recipient opens a share link** straight from the bucket. Nothing in this system is
   in the path.
 - **A reader opens an artifact page** at `/a/:id`. The server streams the document from its
-  bucket, for as long as the owner shares it.
+  bucket, for as long as it is published.
 
 Dependencies point from the specific to the general: a share link knows its document, a
 document its bucket, and every row its owner. A bucket knows nothing of MCP keys; a key's
@@ -52,7 +52,7 @@ Who can change things, and through what.
 | Owner | The one person who set the instance up | A session: `/graphql` and the content routes under `/api` | Everything they own: buckets, documents, tags, share links, API keys, app settings, OIDC providers |
 | Agent | An MCP client holding an `s3a_` API key | `/mcp/b/:slug` only, for buckets with MCP on and inside the key's bucket limit | In a writable bucket: documents it uploads, their tags, and share links. In a read-only one: nothing |
 | Recipient | Anyone holding a share link | The bucket's public endpoint, never this server | Nothing |
-| Reader | Anyone who can reach the server and has a shared document's address, with no session, key or token | `/a/:id` on this server, on the content host when there is one | Nothing |
+| Reader | Anyone who can reach the server and has a published document's address, with no session, key or token | `/a/:id` on this server, on the content host when there is one | Nothing |
 | Setup visitor | Whoever reaches an instance with no owner | The setup page, with the setup code (or within the open setup window) | Makes the owner, and may pair an OIDC provider |
 | Background work | The upload sweeper and the document mover, in the server process | Direct database and storage access | Only pending documents (sweeper) and documents with a move under way (mover) |
 
@@ -77,18 +77,19 @@ stateDiagram-v2
   [*] --> ready: scanBucket finds an object no document has a version at
   pending_upload --> ready: the bytes arrive, exactly the declared size
   pending_upload --> [*]: short, long or failed body, or swept when idle too long
-  ready --> ready: rename, re-key, move, tag, share, unshare
+  ready --> ready: rename, re-key, move, tag, publish, unpublish
   ready --> [*]: deleteDocument (row and every version's object), or the bucket's documents forgotten
 ```
 
-Only `ready` documents are listed, shared or moved. A document is made with its version 1,
+Only `ready` documents are listed, published, given share links or moved. A document is made with its version 1,
 which goes live as it becomes ready. Becoming ready is
 `server/src/documents/versions.ts::markReady`, guarded on `pending_upload`; restarting the
 sweep clock is `server/src/documents/rows.ts::claimPending`; the sweep is
 `server/src/documents/sweep.ts::sweepPendingUploads`.
 
-A document is also shared or not, and starts out not shared. Only the owner changes that,
-with `setDocumentShared`, and it has no expiry. A re-key or a move leaves it as it is.
+A document is also published or not, and starts out not published. Only the owner changes
+that, with `setDocumentPublished`, and it has no expiry. A re-key or a move leaves it as it
+is.
 
 ### Document move
 
@@ -147,7 +148,7 @@ expiry; used by agents until it expires or is revoked (`revokeApiKey`), both in
 | No owner shall have two tags whose names differ only in case. | `uq_tags_user_name` in `db/src/models/tags.ts`, checked first by `server/src/tags/names.ts::createTagRow` |
 | When no version of a document is at the key a share link was signed for, the system shall report that link revoked, whatever its expiry. | `server/src/share-links/state.ts::shareLinkState` |
 | When a re-key or move cannot delete the old object, the system shall put the version back on it, so no link reported revoked still opens. | `server/src/documents/rekey.ts::rekeyDocument`, `server/src/documents/mover.ts::createDocumentMover` |
-| A document shall open at its artifact page only while it is ready and shared; every other id shall get the same 404. | `server/src/documents/rows.ts::findSharedDocument`, from `server/src/documents/artifact.ts::createArtifactRouter` |
+| A document shall open at its artifact page only while it is ready and published; every other id shall get the same 404. | `server/src/documents/rows.ts::findPublishedDocument`, from `server/src/documents/artifact.ts::createArtifactRouter` |
 | An MCP tool shall read only documents in its endpoint's bucket. | `inBucket` in `server/src/mcp/access.ts` |
 | An API key shall reach no bucket outside its limit, and an unreadable limit shall reach none. | `server/src/api-keys/bucket-limit.ts::parseBucketLimit`, `server/src/api-keys/bucket-limit.ts::reachesBucket` |
 | The system shall never store or return a bucket secret or share URL in the clear. | `server/src/core/secrets.ts::createSecretBox`, and the columns excluded in `server/src/graphql/build-schema.ts` |
@@ -273,14 +274,14 @@ The owner's label for documents, with a colour, unique by name ignoring case, an
 across every bucket. Owner: `db/src/models/tags.ts::tags`,
 `db/src/models/document-tags.ts::documentTags`, `server/src/tags/names.ts`.
 
-### Sharing
+### Publishing and sharing
 
-#### Shared
+#### Published
 
-Whether a document opens at its artifact page. A document starts out not shared, and only
+Whether a document opens at its artifact page. A document starts out not published, and only
 the owner changes that. It has no expiry, and share links are separate from it. Owner: the
-`shared` column of `db/src/models/documents.ts::documents`, set by `setDocumentShared` in
-`server/src/documents/resolvers.ts`.
+`published` column of `db/src/models/documents.ts::documents`, set by
+`setDocumentPublished` in `server/src/documents/resolvers.ts`.
 
 #### Share link
 
@@ -306,9 +307,9 @@ was made for. Owner: `server/src/share-links/state.ts::ShareLinkState`.
 
 #### Artifact page
 
-A shared document's permanent address, `/a/` and its id, which opens for anyone who can
-reach the server and never expires. It is closed while the document is not shared, and
-sharing again opens the same address. The server streams the file from its bucket. Owner:
+A published document's permanent address, `/a/` and its id, which opens for anyone who can
+reach the server and never expires. It is closed while the document is not published, and
+publishing again opens the same address. The server streams the file from its bucket. Owner:
 `server/src/documents/artifact.ts::createArtifactRouter`; GraphQL `Document.artifactUrl`.
 
 ### Agents
@@ -386,5 +387,5 @@ document is pending until its bytes arrive whole, then ready, tagged by name, an
 share link with a permission and an expiry, signed for the bucket's public endpoint. The
 agent hands the link to its user, a recipient, who opens it straight from the bucket. The
 link is active until it expires, or revoked once the owner re-keys or moves the document.
-The owner can also share a document, which then opens at its artifact page for any reader
-until it is unshared, and scan a bucket to make documents of the files already in it.
+The owner can also publish a document, which then opens at its artifact page for any reader
+until it is unpublished, and scan a bucket to make documents of the files already in it.

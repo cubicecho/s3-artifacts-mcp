@@ -70,7 +70,7 @@ describe.skipIf(!isConfigured)('GET /a/:id over a real bucket', () => {
       contentType,
       size: body.length,
       sha256: createHash('sha256').update(body).digest('hex'),
-      shared: true,
+      published: true,
     });
     const storage = createStorageRegistry({ db, secrets });
     server = await listen(

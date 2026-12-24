@@ -381,7 +381,7 @@ share-link defaults, OIDC) is set in the app.
   it can't have the same host and port as `APP_URL`. A reverse proxy must pass on
   the host people typed, with its port when that isn't the default (nginx:
   `proxy_set_header Host $http_host`). Unset, the server logs a warning at start.
-  A shared document's page is `/a/<document id>`, and it never expires.
+  A published document's page is `/a/<document id>`, and it never expires.
 - **`TRUST_PROXY`**: the sign-in throttle counts attempts by client address.
   With a reverse proxy in front and this left `false`, every visitor shares the
   proxy's address and its budget; set it to the number of proxies (usually `1`).
@@ -473,9 +473,9 @@ are untouched.
   `TRUST_PROXY` to the number of proxies in front.
 - **Give artifact pages a host of their own** with `ARTIFACT_ORIGIN`, so a page
   an agent wrote never runs on the app's origin.
-- **A shared document's `/a/<id>` page needs no sign-in.** Anyone who can reach the
-  server and has the address can open it until you unshare the document. Documents
-  start out not shared, and revoking share links doesn't unshare one.
+- **A published document's `/a/<id>` page needs no sign-in.** Anyone who can reach the
+  server and has the address can open it until you unpublish the document. Documents
+  start out not published, and revoking share links doesn't unpublish one.
 - **Set it up before it is reachable**, or with a `SETUP_CODE` and without
   `OPEN_SETUP`. An empty database is a new instance, so resetting it opens setup
   again.
