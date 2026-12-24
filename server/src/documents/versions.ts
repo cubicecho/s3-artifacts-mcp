@@ -242,3 +242,27 @@ export function makeVersionLive(db: DB, base: Document, versionId: string): Prom
 export async function dropVersion(db: DB, versionId: string): Promise<void> {
   await db.delete(documentVersions).where(eq(documentVersions.id, versionId));
 }
+
+/**
+ * Deletes a document's row, and its versions with it, once the objects of all of them are deleted.
+ *
+ * @param db - The database.
+ * @param documentId - The document, already checked to be the caller's.
+ * @param deletedKeys - The keys whose objects are deleted.
+ * @returns Whether the document is gone. False, with nothing changed, while a version is at any other key.
+ */
+export function deleteEmptiedDocument(db: DB, documentId: string, deletedKeys: ReadonlySet<string>): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // Locked, so no version can be added or go live before the row is gone.
+    await tx.select({ id: documents.id }).from(documents).where(eq(documents.id, documentId)).for('update');
+    const versions = await tx
+      .select({ objectKey: documentVersions.objectKey })
+      .from(documentVersions)
+      .where(eq(documentVersions.documentId, documentId));
+    const isEmptied = versions.every(({ objectKey }) => deletedKeys.has(objectKey));
+    if (isEmptied) {
+      await tx.delete(documents).where(eq(documents.id, documentId));
+    }
+    return isEmptied;
+  });
+}

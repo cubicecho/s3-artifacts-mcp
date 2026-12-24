@@ -51,6 +51,7 @@ import type { MemoryStorage } from '../memory-storage.ts';
 // buckets live in the in-memory backend, whose fetch answers presigned GETs and PUTs as S3 would.
 
 const REKEY = 'mutation ($id: UUID!) { rekeyDocument(id: $id) { id } }';
+const DELETE = 'mutation ($id: UUID!) { deleteDocument(id: $id) }';
 
 /** What a tool answered, read the way an agent reads it. */
 interface ToolCall {
@@ -1010,6 +1011,20 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       expect(await liveText()).toBe('after the re-key');
       expect(artifacts.objects.has(row.objectKey)).toBe(false);
       await expectLiveVersionCopied(db, id);
+    });
+
+    it('leaves nothing behind when it goes live while the document is being deleted', async () => {
+      const { delete: remove } = artifacts;
+      const { row, keys } = await snapshot();
+      vi.spyOn(artifacts, 'delete').mockImplementationOnce(async (asked) => {
+        await ok(client, 'update_document', { id, text: 'too late', baseVersion: 1 });
+        await remove(asked);
+      });
+
+      expect(await app.expectOk(DELETE, { id })).toEqual({ deleteDocument: true });
+
+      expect(await listVersions(db, id)).toEqual([]);
+      expect([...artifacts.objects.keys()].sort()).toEqual(keys.filter((key) => key !== row.objectKey));
     });
   });
 

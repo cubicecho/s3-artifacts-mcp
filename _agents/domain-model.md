@@ -141,6 +141,7 @@ expiry; used by agents until it expires or is revoked (`revokeApiKey`), both in
 | The system shall refuse to delete a live version by itself. | The `live_version_id` foreign key in `db/src/models/documents.ts` |
 | A ready document's key, size, type and hash shall be its live version's. | `server/src/documents/versions.ts`, and `switchOver` and `switchBack` in `server/src/documents/mover.ts::createDocumentMover` |
 | A document with more than one version shall not be moved to another bucket. | `server/src/documents/move.ts::moveDocument`, and `switchOver` in `server/src/documents/mover.ts::createDocumentMover` |
+| A document's row shall be deleted only once the object of every version it has is deleted. | `server/src/documents/versions.ts::deleteEmptiedDocument`, from `server/src/documents/delete.ts::deleteDocument` |
 | An update shall go live only while the version it was made from is still live. | `server/src/documents/versions.ts::claimVersion`, `server/src/documents/versions.ts::makeVersionLive` |
 | No document shall have two versions with the same number. | `uq_document_versions_document_id_number` in `db/src/models/document-versions.ts` |
 | No two buckets on the instance shall share a slug. | `uq_buckets_slug` in `db/src/models/buckets.ts` |

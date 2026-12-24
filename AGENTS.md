@@ -381,6 +381,9 @@ document is pending. Rules that are easy to break:
   the document's columns and need no join.
 - **Every document gets its version 1 as it is made**, through `insertDocuments`.
   Never insert into `documents` directly; tests use `insertDocument` in `helpers.ts`.
+- **A document's row is deleted only while every version it has is at a key already
+  deleted** (`deleteEmptiedDocument`): an update can go live, or a re-key can move a
+  version, while `documents/delete.ts` deletes the objects.
 - **What acts on a document's objects acts on every version's**: a re-key, a
   delete, a link's state and the keys a scan passes over. A move takes only a
   document with one version, CONFLICT otherwise.
