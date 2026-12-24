@@ -21,10 +21,11 @@ import { deleteEmptiedDocument, listVersions } from './versions.ts';
  */
 export async function deleteDocument(ctx: Context, id: string): Promise<void> {
   const userId = requireAuth(ctx);
-  const deletedKeys = new Set<string>();
+  let deletedKeys: ReadonlySet<string> = new Set();
   let document: Document | null = await ownDocument(ctx, id);
   while (document !== null) {
-    await deleteObjects(ctx, document, deletedKeys);
+    const newlyDeleted = await deleteObjects(ctx, document, deletedKeys);
+    deletedKeys = new Set([...deletedKeys, ...newlyDeleted]);
     const isGone = await deleteEmptiedDocument(ctx.db, document.id, deletedKeys);
     if (isGone) {
       return;
@@ -38,15 +39,17 @@ export async function deleteDocument(ctx: Context, id: string): Promise<void> {
  *
  * @param ctx - The request.
  * @param document - The document as it was read.
- * @param deletedKeys - The keys already deleted. Each key deleted here is added to it.
+ * @param deletedKeys - The keys already deleted, which are passed over.
+ * @returns The keys deleted here.
  * @throws BAD_USER_INPUT when the bucket's secret no longer decrypts.
  * @throws STORAGE_ERROR when the bucket refuses a delete.
  */
-async function deleteObjects(ctx: Context, document: Document, deletedKeys: Set<string>): Promise<void> {
+async function deleteObjects(ctx: Context, document: Document, deletedKeys: ReadonlySet<string>): Promise<string[]> {
   const storage = await bucketStorageFor(ctx, document.bucketId);
   const versions = await listVersions(ctx.db, document.id);
   const older = versions.map(({ objectKey }) => objectKey).filter((objectKey) => objectKey !== document.objectKey);
   const remaining = [...older, document.objectKey].filter((objectKey) => !deletedKeys.has(objectKey));
+  const newlyDeleted: string[] = [];
   // One key per call, which every service takes, and the served one last, so a refusal leaves the document whole.
   for (const objectKey of remaining) {
     try {
@@ -55,16 +58,18 @@ async function deleteObjects(ctx: Context, document: Document, deletedKeys: Set<
     } catch (error) {
       const { code } = describeStorageError(error);
       console.error(`[documents] could not delete an object of ${document.id}: ${errorMessage(error)}`);
+      const deletedCount = deletedKeys.size + newlyDeleted.length;
       const soFar =
-        deletedKeys.size === 0
+        deletedCount === 0
           ? 'Nothing was deleted.'
-          : `Only ${deletedKeys.size} of its older versions were deleted. Try again for the rest.`;
+          : `Only ${deletedCount} of its older versions were deleted. Try again for the rest.`;
       throw withCode(
         `The bucket refused to delete the file${code === null ? '' : ` (${code})`}. ${soFar}`,
         ErrorCode.StorageError,
         { errorCode: code },
       );
     }
-    deletedKeys.add(objectKey);
+    newlyDeleted.push(objectKey);
   }
+  return newlyDeleted;
 }
