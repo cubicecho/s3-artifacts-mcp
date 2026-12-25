@@ -57,3 +57,14 @@ export interface TagSettings {
 export const TAG_DEFAULTS: Readonly<TagSettings> = Object.freeze({
   newTagColor: '#3b82f6',
 });
+
+/** How a document's versions are listed. */
+export interface VersionListSettings {
+  /** How many of the newest versions the document page lists before "Show all". */
+  maxListed: number;
+}
+
+/** What the document page lists of a document's versions. */
+export const VERSION_LIST_DEFAULTS: Readonly<VersionListSettings> = Object.freeze({
+  maxListed: 10,
+});

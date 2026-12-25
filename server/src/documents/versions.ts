@@ -208,12 +208,12 @@ export function claimVersion(db: DB, base: Document, contents: VersionContents):
 }
 
 /**
- * Makes a claimed version live once its bytes are in the bucket.
+ * Makes one of a document's versions live once its bytes are in the bucket.
  *
  * @param db - The database.
- * @param base - The document as it was read before the version was claimed.
+ * @param base - The document as it was read.
  * @param versionId - The version.
- * @returns The document serving it, or null when it was deleted, moved or given another live version since.
+ * @returns The document serving it, or null when either was deleted, or the document moved or given another live version.
  */
 export function makeVersionLive(db: DB, base: Document, versionId: string): Promise<Document | null> {
   return db.transaction(async (tx) => {
@@ -221,8 +221,15 @@ export function makeVersionLive(db: DB, base: Document, versionId: string): Prom
     if (!isUnchanged) {
       return null;
     }
-    // Read again under the lock: a re-key may have given the version another key.
-    const [version] = await tx.select().from(documentVersions).where(eq(documentVersions.id, versionId));
+    // Read again: a re-key may have given the version another key. Locked, so it cannot be dropped before it is live.
+    const [version] = await tx
+      .select()
+      .from(documentVersions)
+      .where(and(eq(documentVersions.id, versionId), eq(documentVersions.documentId, base.id)))
+      .for('update');
+    if (version === undefined) {
+      return null;
+    }
     const { objectKey, size, sha256, contentType } = version;
     const [live] = await tx
       .update(documents)

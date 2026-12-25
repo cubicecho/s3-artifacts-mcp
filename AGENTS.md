@@ -384,6 +384,9 @@ document is pending. Rules that are easy to break:
 - **A document's row is deleted only while every version it has is at a key already
   deleted** (`deleteEmptiedDocument`): an update can go live, or a re-key can move a
   version, while `documents/delete.ts` deletes the objects.
+- **`setLiveVersion` (`documents/rollback.ts`) moves the pointer and nothing else**, through
+  `makeVersionLive`. It asks the bucket for the version's file first: a version's row can
+  have none ([traps](_agents/traps.md#a-versions-row-can-have-no-object)).
 - **What acts on a document's objects acts on every version's**: a re-key, a
   delete, a link's state and the keys a scan passes over. A move takes only a
   document with one version, CONFLICT otherwise.

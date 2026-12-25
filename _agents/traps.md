@@ -148,4 +148,5 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** allowing for a version that isn't live having nothing at its key, and
   checking under the document's row lock that no version was added since the list.
 - **Where:** `server/src/documents/versions.ts::claimVersion`,
-  `server/src/documents/rekey.ts`, `server/src/documents/delete.ts`.
+  `server/src/documents/rekey.ts`, `server/src/documents/delete.ts`,
+  `server/src/documents/rollback.ts`.

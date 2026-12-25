@@ -75,6 +75,16 @@ export const DOCUMENTS_SDL = parse(`
     """
     scanBucket(id: UUID!): BucketScan!
     """
+    Makes one of a document's versions the one it serves, and answers the document. \`id\` is the version's. The app,
+    the document's permanent link, new share links and MCP serve that version from then on. No version is added or
+    deleted, and share links already made keep opening the version they were made for. Making the live version live
+    again changes nothing. NOT_FOUND for a version that is missing or someone else's; CONFLICT for a document still
+    uploading or being moved, one changed while this ran, or a version whose file is not in the bucket;
+    BAD_USER_INPUT when the bucket's secret can no longer be decrypted; STORAGE_ERROR when the bucket cannot be
+    checked for the file.
+    """
+    setLiveVersion(id: UUID!): Document!
+    """
     Revokes every share link of a document by moving its object: the file is copied to a new key at the bucket's
     top level, the document is pointed at it, and the old object is deleted, so every URL signed for the old key
     answers 404 from the bucket. A scanned file leaves the key the owner put it at for one the app makes. NOT_FOUND

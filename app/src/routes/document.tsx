@@ -10,6 +10,7 @@ import { DocumentMoveStatus } from '@/components/domain/document-move-status';
 import { DocumentPreviewCard } from '@/components/domain/document-preview-card';
 import { DocumentShareLinks } from '@/components/domain/document-share-links';
 import { DocumentTagsCard } from '@/components/domain/document-tags-card';
+import { DocumentVersions } from '@/components/domain/document-versions';
 import { MoveDocumentDialog } from '@/components/domain/move-document-dialog';
 import { RenameDocumentDialog } from '@/components/domain/rename-document-dialog';
 import { LoadState } from '@/components/load-state';
@@ -102,8 +103,8 @@ function isNotFound(error: unknown): boolean {
 }
 
 /**
- * One document: its preview, its tags, its share links, its details, and Rename, Move, Download and Delete in the header. A
- * document that is not there, or not the owner's, is a not-found page rather than an error.
+ * One document: its preview, its versions, its tags, its share links, its details, and Rename, Move, Download and Delete
+ * in the header. A document that is not there, or not the owner's, is a not-found page rather than an error.
  *
  * @returns The document page.
  */
@@ -248,6 +249,7 @@ export function DocumentRoute() {
                 description="Its bytes have not all reached the bucket. Upload the file again if it does not finish."
               />
             )}
+            {isReady && <DocumentVersions documentId={document.id} />}
             <DocumentTagsCard document={document} />
             <DocumentShareLinks document={document} />
             <DocumentDetailsCard document={document} />

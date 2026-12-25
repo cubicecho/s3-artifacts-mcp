@@ -1,16 +1,24 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
-import { type Document, DocumentStatus, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import {
+  type Document,
+  DocumentStatus,
+  type DocumentVersion,
+  documents,
+  documentVersions,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Context } from '../core/context.ts';
 import { notFound, requireAuth } from '../core/errors.ts';
 
-// Reading one document row, as every path that names a document by id does: the resolvers, the
+// Reading one document or version row, as every path that names one by id does: the resolvers, the
 // two content routes and the sweeper. An id that is not a UUID names nothing, exactly as a
 // missing id does, so callers answer both with the same NOT_FOUND.
 
 /** The message for a document that does not exist or is not the caller's, which the caller may not tell apart. */
 export const DOCUMENT_NOT_FOUND = 'Document not found.';
+/** The message for a version that does not exist or is not the caller's, which the caller may not tell apart. */
+export const VERSION_NOT_FOUND = 'Version not found.';
 
 const idSchema = z.uuid();
 
@@ -57,6 +65,39 @@ export async function ownDocument(ctx: Context, id: unknown): Promise<Document> 
   const row = await findOwnedDocument(ctx.db, requireAuth(ctx), id);
   if (row === null) {
     throw notFound(DOCUMENT_NOT_FOUND);
+  }
+  return row;
+}
+
+/** A version, and the document it is one of. */
+export interface OwnedVersion {
+  version: DocumentVersion;
+  document: Document;
+}
+
+/**
+ * Loads one of the caller's versions with its document, for a resolver.
+ *
+ * @param ctx - The request.
+ * @param id - The version's id, as sent.
+ * @returns Both rows.
+ * @throws NOT_FOUND when it is malformed, missing or not the caller's.
+ */
+export async function ownVersion(ctx: Context, id: unknown): Promise<OwnedVersion> {
+  const userId = requireAuth(ctx);
+  const parsed = idSchema.safeParse(id);
+  if (!parsed.success) {
+    throw notFound(VERSION_NOT_FOUND);
+  }
+  const [row] = await ctx.db
+    .select({ version: documentVersions, document: documents })
+    .from(documentVersions)
+    .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+    .where(
+      and(eq(documentVersions.id, parsed.data), eq(documentVersions.userId, userId), eq(documents.userId, userId)),
+    );
+  if (row === undefined) {
+    throw notFound(VERSION_NOT_FOUND);
   }
   return row;
 }

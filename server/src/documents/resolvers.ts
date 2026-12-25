@@ -11,12 +11,13 @@ import { createPendingDocument, type DocumentUploadInput, titleSchema } from './
 import { deleteDocument } from './delete.ts';
 import { dismissDocumentMove, moveDocument } from './move.ts';
 import { rekeyDocument } from './rekey.ts';
+import { setLiveVersion } from './rollback.ts';
 import { ownDocument } from './rows.ts';
 import { scanBucket } from './scan.ts';
 import { DOCUMENTS_SDL } from './sdl.ts';
 
 // The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting
-// (delete.ts), and re-keying to revoke its share links (rekey.ts). Reads are the generated
+// (delete.ts), re-keying to revoke its share links (rekey.ts), and going back to an earlier version (rollback.ts). Reads are the generated
 // `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through the
 // content routes (upload.ts, download.ts), never through GraphQL.
 
@@ -115,6 +116,13 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     context: Context,
     info: GraphQLResolveInfo,
   ) => selectDocument(context, info, (await rekeyDocument(context, args.id)).id);
+
+  mutations.setLiveVersion.resolve = async (
+    _parent: unknown,
+    args: { id: string },
+    context: Context,
+    info: GraphQLResolveInfo,
+  ) => selectDocument(context, info, (await setLiveVersion(context, args.id)).id);
 
   mutations.moveDocument.resolve = async (
     _parent: unknown,

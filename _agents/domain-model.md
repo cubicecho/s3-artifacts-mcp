@@ -32,7 +32,8 @@ flowchart LR
 - **An agent hands over a file:** an API key reaches one bucket's MCP endpoint, an upload
   makes a document there, and the same call makes its share link, whose URL the agent
   gives its user.
-- **The owner manages:** buckets, documents (upload, scan, rename, move, re-key, delete),
+- **The owner manages:** buckets, documents (upload, scan, rename, go back to an earlier version,
+  move, re-key, delete),
   tags, share links, API keys and app settings, all through the app.
 - **A recipient opens a share link** straight from the bucket. Nothing in this system is
   in the path.
@@ -77,7 +78,7 @@ stateDiagram-v2
   [*] --> ready: scanBucket finds an object no document has a version at
   pending_upload --> ready: the bytes arrive, exactly the declared size
   pending_upload --> [*]: short, long or failed body, or swept when idle too long
-  ready --> ready: rename, re-key, move, tag, update_document
+  ready --> ready: rename, re-key, move, tag, update_document, setLiveVersion
   ready --> [*]: deleteDocument (row and every version's object), or the bucket's documents forgotten
 ```
 
@@ -85,7 +86,8 @@ Only `ready` documents are listed, shared or moved. A document is made with its 
 which goes live as it becomes ready. Becoming ready is
 `server/src/documents/versions.ts::markReady`, guarded on `pending_upload`. A later version
 comes from `server/src/mcp/updates.ts::updateText`: its row is added before its bytes and
-removed again when it doesn't go live. Restarting the
+removed again when it doesn't go live. The owner makes any version live again with
+`server/src/documents/rollback.ts::setLiveVersion`, which moves no bytes and adds no version. Restarting the
 sweep clock is `server/src/documents/rows.ts::claimPending`; the sweep is
 `server/src/documents/sweep.ts::sweepPendingUploads`.
 
@@ -143,6 +145,7 @@ expiry; used by agents until it expires or is revoked (`revokeApiKey`), both in
 | A document with more than one version shall not be moved to another bucket. | `server/src/documents/move.ts::moveDocument`, and `switchOver` in `server/src/documents/mover.ts::createDocumentMover` |
 | A document's row shall be deleted only once the object of every version it has is deleted. | `server/src/documents/versions.ts::deleteEmptiedDocument`, from `server/src/documents/delete.ts::deleteDocument` |
 | An update shall go live only while the version it was made from is still live. | `server/src/documents/versions.ts::claimVersion`, `server/src/documents/versions.ts::makeVersionLive` |
+| A version shall be made live by the owner only when its file is in the bucket. | `server/src/documents/rollback.ts::setLiveVersion` |
 | No document shall have two versions with the same number. | `uq_document_versions_document_id_number` in `db/src/models/document-versions.ts` |
 | No two buckets on the instance shall share a slug. | `uq_buckets_slug` in `db/src/models/buckets.ts` |
 | No owner shall have two tags whose names differ only in case. | `uq_tags_user_name` in `db/src/models/tags.ts`, checked first by `server/src/tags/names.ts::createTagRow` |
@@ -241,7 +244,8 @@ has a version 1. Owner: `db/src/models/document-versions.ts::documentVersions`.
 #### Live version
 
 The version a document serves: what the app shows, a new share link opens and an agent
-reads. A pending document has none yet. Owner: `documents.live_version_id`; the
+reads. An update makes its own version live, and the owner can make any other one live. A
+pending document has none yet. Owner: `documents.live_version_id`; the
 document's own key, size, type and hash are a copy of its live version's
 (`server/src/documents/versions.ts`).
 
