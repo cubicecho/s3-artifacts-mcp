@@ -530,8 +530,7 @@ are untouched.
   revoke your limited keys, or they reach every bucket you shared over MCP.
 - **A share link is a bearer URL.** Anyone who has it can open the file until it
   expires, at most 7 days, until you revoke all of the document's links, or until
-  the version it opens is deleted. It
-  is stored encrypted, and shown only to you.
+  the version it opens is deleted. It is stored encrypted, and shown only to you.
 - **The bucket's public endpoint is public.** Without a valid signature it
   refuses every request, but it is reachable; give it TLS too if links leave
   your network.
