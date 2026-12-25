@@ -16,7 +16,8 @@ import { DOCUMENT_NOT_FOUND, findOwnedDocument, findReadyDocument } from './rows
 import { asVersion, findVersion } from './versions.ts';
 
 // `GET /api/documents/:id/content[?download=1][&version=<n>]`: a ready document's bytes, its live version's unless
-// another is asked for, streamed from its bucket through the server (D4). It honours a single `Range`, so PDFs and video can seek.
+// another is asked for, streamed from its bucket through the server (D4). It honours a single `Range`, so PDFs and
+// video can seek.
 //
 // The bytes are served from the app's own origin, so a document must never be able to act as the
 // app: every answer is `nosniff`, and anything but a passive type (images, audio, video, PDF, plain

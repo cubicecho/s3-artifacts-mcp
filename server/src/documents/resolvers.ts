@@ -20,9 +20,8 @@ import { asVersion, findVersion, versionLabelSchema } from './versions.ts';
 
 // The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting
 // (delete.ts), re-keying to revoke its share links (rekey.ts), going back to an earlier version (rollback.ts), and
-// labelling one.
-// Reads are the generated `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through
-// the content routes (upload.ts, download.ts), never through GraphQL.
+// labelling one. Reads are the generated `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes
+// travel through the content routes (upload.ts, download.ts), never through GraphQL.
 
 /** The table's key in the Drizzle schema, which `resolveSelection` names it by. */
 const DOCUMENTS_TABLE = 'documents';
