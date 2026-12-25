@@ -4,8 +4,8 @@ import { GeneralSettings } from './general-settings';
 import { shareLinkServer } from './share-link-fixtures';
 
 /**
- * Settings' General tab against a mock server built from the real SDL: the upload limit and a new link's default
- * expiry and permission and the CDN list, as one form with a Save.
+ * Settings' General tab against a mock server built from the real SDL: the upload limit, a new link's default
+ * expiry and permission, the CDN list and how many versions are kept, as one form with a Save.
  */
 
 type ServerOptions = Parameters<typeof shareLinkServer>[2];
@@ -20,6 +20,10 @@ const BOUND_BYTES = 53_687_091_200;
 const BOUND_MIB = 51_200;
 /** A default expiry no preset covers. */
 const CUSTOM_HOURS = 36;
+/** How many versions the form suggests keeping. */
+const SUGGESTED_VERSIONS = 10;
+/** The limit a story sets, or starts from. */
+const KEPT_VERSIONS = 3;
 /** The CDNs a new instance allows, as the field shows them. */
 const SHIPPED_CDNS = 'cdnjs.cloudflare.com\ncdn.jsdelivr.net\nunpkg.com';
 
@@ -60,6 +64,8 @@ export const Opens: Story = {
     await expect(canvas.getByText(/7 days is the most S3 allows/)).toBeInTheDocument();
     await expect(canvas.getByRole('radio', { name: /Download/ })).toBeChecked();
     await expect(await cdnField(canvas)).toHaveValue(SHIPPED_CDNS);
+    await expect(canvas.getByRole('radio', { name: /Keep every version/ })).toBeChecked();
+    await expect(canvas.queryByRole('spinbutton', { name: /Versions to keep/ })).not.toBeInTheDocument();
     await expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled();
   },
 };
@@ -85,6 +91,7 @@ export const Saves: Story = {
         defaultLinkExpiryHours: 72,
         defaultLinkPermission: 'view',
         artifactCdnHosts: SHIPPED_CDNS.split('\n'),
+        keepVersions: 0,
       },
     ]);
     await waitFor(() => expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled());
@@ -132,6 +139,64 @@ export const CdnNotAHost: Story = {
     await expect(await canvas.findByText(/"https:\/\/cdn\.example\.com" is not a host/)).toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await expect(badCdn.server.calls.updateAppSettings).toEqual([]);
+  },
+};
+
+/** The choice to keep only some versions, and the number it asks for. */
+async function keepTheLast(canvas: ReturnType<typeof within>): Promise<HTMLElement> {
+  await userEvent.click(await canvas.findByRole('radio', { name: /Keep the last versions/ }));
+  return canvas.findByRole('spinbutton', { name: /Versions to keep/ });
+}
+
+const limiting = served();
+/** Keeping the last versions asks how many, says what is lost, and is saved as that number. */
+export const KeepsTheLastVersions: Story = {
+  parameters: limiting.parameters,
+  play: async ({ canvas }) => {
+    const count = await keepTheLast(canvas);
+    await expect(count).toHaveValue(SUGGESTED_VERSIONS);
+    await expect(canvas.getByText(/deleted from the bucket for good/)).toBeInTheDocument();
+    await userEvent.clear(count);
+    await userEvent.type(count, String(KEPT_VERSIONS));
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+
+    await expect(await canvas.findByText('Saved')).toBeInTheDocument();
+    await expect(limiting.server.settings.keepVersions).toBe(KEPT_VERSIONS);
+    await expect(canvas.getByRole('spinbutton', { name: /Versions to keep/ })).toHaveValue(KEPT_VERSIONS);
+  },
+};
+
+const unlimiting = served({ settings: { keepVersions: KEPT_VERSIONS } });
+/** A saved limit opens on its number, and keeping every version again is saved as no limit. */
+export const KeepsEveryVersionAgain: Story = {
+  parameters: unlimiting.parameters,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('spinbutton', { name: /Versions to keep/ })).toHaveValue(KEPT_VERSIONS);
+    await userEvent.click(canvas.getByRole('radio', { name: /Keep every version/ }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+
+    await expect(await canvas.findByText('Saved')).toBeInTheDocument();
+    await expect(unlimiting.server.settings.keepVersions).toBe(0);
+  },
+};
+
+const badCount = served();
+/** A number of versions outside the bounds is refused under the field, until every version is kept instead. */
+export const VersionsOutOfRange: Story = {
+  parameters: badCount.parameters,
+  play: async ({ canvas }) => {
+    const count = await keepTheLast(canvas);
+    await userEvent.clear(count);
+    await userEvent.type(count, '1001');
+    await expect(await canvas.findByText('Choose from 1 to 1000 versions')).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await expect(badCount.server.calls.updateAppSettings).toEqual([]);
+
+    await userEvent.click(canvas.getByRole('radio', { name: /Keep every version/ }));
+    await userEvent.click(canvas.getByRole('radio', { name: /View/ }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await expect(await canvas.findByText('Saved')).toBeInTheDocument();
+    await expect(badCount.server.settings.keepVersions).toBe(0);
   },
 };
 

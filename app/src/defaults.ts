@@ -57,3 +57,14 @@ export interface TagSettings {
 export const TAG_DEFAULTS: Readonly<TagSettings> = Object.freeze({
   newTagColor: '#3b82f6',
 });
+
+/** What Settings → General offers for a document's old versions. */
+export interface VersionSettings {
+  /** How many versions "Keep the last" opens on while every version is kept. */
+  suggestedKeepVersions: number;
+}
+
+/** What Settings → General opens on. */
+export const VERSION_DEFAULTS: Readonly<VersionSettings> = Object.freeze({
+  suggestedKeepVersions: 10,
+});

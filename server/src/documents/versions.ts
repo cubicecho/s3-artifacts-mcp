@@ -1,3 +1,4 @@
+import { randomUUIDv7 } from 'node:crypto';
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
 import {
   type Document,
@@ -8,7 +9,8 @@ import {
   documentVersions,
   type NewDocument,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, max, sql } from 'drizzle-orm';
+import { objectKeyFor } from './keys.ts';
 
 // A document's versions and its live one. The document's own key, size, type and hash are a copy of its live
 // version's (version 1's while it is pending), so every write that changes either side changes both, in one
@@ -147,5 +149,132 @@ export function switchVersionKey(
       await tx.update(documents).set({ objectKey: toKey }).where(eq(documents.id, version.documentId));
     }
     return true;
+  });
+}
+
+/** What a new version of a document holds. */
+export type VersionContents = Pick<DocumentVersion, 'size' | 'sha256' | 'contentType' | 'label' | 'createdBy'>;
+
+/**
+ * Locks a document's row while it still serves the version it was read with, in the bucket it was read in.
+ *
+ * @param tx - The transaction that holds the lock.
+ * @param base - The document as it was read.
+ * @returns Whether it does.
+ */
+async function lockUnchanged(tx: Pick<DB, 'select'>, base: Document): Promise<boolean> {
+  const [current] = await tx
+    .select({ liveVersionId: documents.liveVersionId, bucketId: documents.bucketId })
+    .from(documents)
+    .where(eq(documents.id, base.id))
+    .for('update');
+  return current?.liveVersionId === base.liveVersionId && current.bucketId === base.bucketId;
+}
+
+/**
+ * Adds a document's next version before its bytes are in the bucket, without making it live.
+ *
+ * @param db - The database.
+ * @param base - The ready document as it was read.
+ * @param contents - What the version will hold.
+ * @returns The version, or null when the document was deleted, moved or given another live version since.
+ *
+ * @remarks
+ * Its row holds its key from here on, so a scan of the bucket passes over the object.
+ */
+export function claimVersion(db: DB, base: Document, contents: VersionContents): Promise<DocumentVersion | null> {
+  return db.transaction(async (tx) => {
+    const isUnchanged = await lockUnchanged(tx, base);
+    if (!isUnchanged) {
+      return null;
+    }
+    const [{ latest }] = await tx
+      .select({ latest: max(documentVersions.number) })
+      .from(documentVersions)
+      .where(eq(documentVersions.documentId, base.id));
+    const number = (latest ?? 0) + 1;
+    const [version] = await tx
+      .insert(documentVersions)
+      .values({
+        ...contents,
+        userId: base.userId,
+        documentId: base.id,
+        number,
+        objectKey: objectKeyFor(randomUUIDv7(), number, base.filename),
+      })
+      .returning();
+    return version;
+  });
+}
+
+/**
+ * Makes a claimed version live once its bytes are in the bucket.
+ *
+ * @param db - The database.
+ * @param base - The document as it was read before the version was claimed.
+ * @param versionId - The version.
+ * @returns The document serving it, or null when it was deleted, moved or given another live version since.
+ *
+ * @remarks
+ * Also null, with nothing changed, when the version itself is being pruned or is gone.
+ */
+export function makeVersionLive(db: DB, base: Document, versionId: string): Promise<Document | null> {
+  return db.transaction(async (tx) => {
+    const isUnchanged = await lockUnchanged(tx, base);
+    if (!isUnchanged) {
+      return null;
+    }
+    // Read again under the lock: a re-key may have given the version another key.
+    const [version] = await tx.select().from(documentVersions).where(eq(documentVersions.id, versionId));
+    const isGoing = version === undefined || version.prunedAt !== null;
+    if (isGoing) {
+      return null;
+    }
+    const { objectKey, size, sha256, contentType } = version;
+    const [live] = await tx
+      .update(documents)
+      .set({ liveVersionId: versionId, objectKey, size, sha256, contentType })
+      .where(eq(documents.id, base.id))
+      .returning();
+    return live;
+  });
+}
+
+/**
+ * Forgets a claimed version that never went live.
+ *
+ * @param db - The database.
+ * @param versionId - The version. A live one is refused by its document's foreign key.
+ * @returns The key it was at, which a re-key may have changed since it was claimed. Null when it was gone already.
+ */
+export async function dropVersion(db: DB, versionId: string): Promise<string | null> {
+  const [dropped] = await db
+    .delete(documentVersions)
+    .where(eq(documentVersions.id, versionId))
+    .returning({ objectKey: documentVersions.objectKey });
+  return dropped?.objectKey ?? null;
+}
+
+/**
+ * Deletes a document's row, and its versions with it, once the objects of all of them are deleted.
+ *
+ * @param db - The database.
+ * @param documentId - The document, already checked to be the caller's.
+ * @param deletedKeys - The keys whose objects are deleted.
+ * @returns Whether the document is gone. False, with nothing changed, while a version is at any other key.
+ */
+export function deleteEmptiedDocument(db: DB, documentId: string, deletedKeys: ReadonlySet<string>): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // Locked, so no version can be added or go live before the row is gone.
+    await tx.select({ id: documents.id }).from(documents).where(eq(documents.id, documentId)).for('update');
+    const versions = await tx
+      .select({ objectKey: documentVersions.objectKey })
+      .from(documentVersions)
+      .where(eq(documentVersions.documentId, documentId));
+    const isEmptied = versions.every(({ objectKey }) => deletedKeys.has(objectKey));
+    if (isEmptied) {
+      await tx.delete(documents).where(eq(documents.id, documentId));
+    }
+    return isEmptied;
   });
 }

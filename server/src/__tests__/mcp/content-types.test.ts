@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInlineBinary, isTextLike, utf8ContentType } from '../../mcp/content-types.ts';
+import { isInlineBinary, isTextLike, mayBeUtf8, utf8ContentType } from '../../mcp/content-types.ts';
 
 describe('content types over MCP', () => {
   it.each([
@@ -33,5 +33,15 @@ describe('content types over MCP', () => {
     ['application/octet-stream', 'application/octet-stream'],
   ])('stores inline text of %s as %s', (type, stored) => {
     expect(utf8ContentType(type)).toBe(stored);
+  });
+
+  it.each([
+    ['text/markdown', true],
+    ['text/plain; charset="UTF-8"', true],
+    ['text/plain; charset=utf8', true],
+    ['text/html; charset=ISO-8859-1', false],
+    ['text/html; level=1; charset=utf-16', false],
+  ])('takes %s as UTF-8: %s', (type, expected) => {
+    expect(mayBeUtf8(type)).toBe(expected);
   });
 });

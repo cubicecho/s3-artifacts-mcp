@@ -5,8 +5,11 @@ import { UPLOAD_DEFAULTS, type UploadSettings } from '../core/defaults.ts';
 import { errorMessage } from '../core/errors.ts';
 import { MS_PER_SECOND, SECONDS_PER_MINUTE } from '../core/wire.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
+import { pruneVersions } from './prune.ts';
 import { deletePendingRow } from './rows.ts';
 
+// The sweeper drops unfinished uploads, then prunes the versions past what each owner keeps (prune.ts).
+//
 // Drops uploads that were started and never finished: a browser closed mid-upload, a PUT that was
 // never sent. A failed PUT cleans up after itself, so what is left here is mostly rows whose bytes
 // never started. Any object at the key goes too, in case a process died between the bucket and the
@@ -21,7 +24,7 @@ export interface SweepDeps {
 }
 
 /** A running sweeper. */
-export interface UploadSweeper {
+export interface Sweeper {
   /** Stops it. A sweep already running finishes. */
   stop(): void;
 }
@@ -62,6 +65,31 @@ export async function sweepPendingUploads(
   return dropped;
 }
 
+/** One of the sweeper's jobs. */
+interface SweepJob {
+  /** Does it, and answers how many rows it dropped. */
+  run: () => Promise<number>;
+  /** What it drops, for the log. */
+  what: string;
+}
+
+/**
+ * Runs one of the sweeper's jobs and logs how it went, rather than throwing.
+ *
+ * @param job - The job.
+ */
+async function runJob({ run, what }: SweepJob): Promise<void> {
+  try {
+    const dropped = await run();
+    const hasDropped = dropped > 0;
+    if (hasDropped) {
+      console.log(`[sweeper] dropped ${dropped} ${what}`);
+    }
+  } catch (error) {
+    console.error(`[sweeper] could not sweep the ${what}: ${errorMessage(error)}`);
+  }
+}
+
 /**
  * Sweeps every `sweepIntervalMinutes`, until stopped. Only index.ts starts one.
  *
@@ -69,24 +97,23 @@ export async function sweepPendingUploads(
  * @param [overrides] - Settings that differ from `UPLOAD_DEFAULTS`.
  * @returns The running sweeper.
  */
-export function startUploadSweeper(deps: SweepDeps, overrides: Partial<UploadSettings> = {}): UploadSweeper {
+export function startSweeper(deps: SweepDeps, overrides: Partial<UploadSettings> = {}): Sweeper {
   const settings = { ...UPLOAD_DEFAULTS, ...overrides };
+  const jobs: SweepJob[] = [
+    { run: () => sweepPendingUploads(deps, settings), what: 'unfinished upload(s)' },
+    { run: () => pruneVersions(deps), what: 'old version(s)' },
+  ];
   let isSweeping = false;
   const tick = async (): Promise<void> => {
     if (isSweeping) {
       return;
     }
     isSweeping = true;
-    try {
-      const dropped = await sweepPendingUploads(deps, settings);
-      if (dropped > 0) {
-        console.log(`[sweeper] dropped ${dropped} unfinished upload(s)`);
-      }
-    } catch (error) {
-      console.error(`[sweeper] sweep failed: ${errorMessage(error)}`);
-    } finally {
-      isSweeping = false;
+    // One at a time, so the two never load the database or a bucket together.
+    for (const job of jobs) {
+      await runJob(job);
     }
+    isSweeping = false;
   };
   const timer = setInterval(() => void tick(), settings.sweepIntervalMinutes * SECONDS_PER_MINUTE * MS_PER_SECOND);
   // The sweeper alone never keeps the process alive.

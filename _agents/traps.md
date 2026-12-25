@@ -137,3 +137,15 @@ is fixed so a trap can no longer happen, remove its entry.
   and never checking `instanceof Headers`.
 - **Where:** `server/src/http/forwarded.ts`, `server/src/sso/resolvers.ts`,
   `server/src/http/sso.ts`.
+
+## A version's row can have no object
+
+- **Symptom:** an operation that goes over every version of a document fails with
+  `NoSuchKey`, or misses a version added while it ran.
+- **Cause:** `update_document` adds a version's row before its bytes are in the bucket, and
+  a server killed in between leaves the row behind. An update can also go live between
+  listing the versions and acting on them.
+- **Avoid it by:** allowing for a version that isn't live having nothing at its key, and
+  checking under the document's row lock that no version was added since the list.
+- **Where:** `server/src/documents/versions.ts::claimVersion`,
+  `server/src/documents/rekey.ts`, `server/src/documents/delete.ts`.

@@ -136,7 +136,7 @@ export interface UploadSettings {
   concurrency: number;
   /** How long a `pending_upload` row may wait for its bytes before the sweeper drops it. */
   pendingTtlMinutes: number;
-  /** How often the sweeper looks for such rows. */
+  /** How often the sweeper looks for such rows, and for versions to prune. */
   sweepIntervalMinutes: number;
   /** The size of each part of a multipart upload, in bytes. S3's minimum is 5 MiB. */
   partSizeBytes: number;
@@ -216,6 +216,8 @@ export interface DocumentSettings {
   keyFilenameMaxLength: number;
   /** The longest content type an upload may declare, in characters. */
   contentTypeMaxLength: number;
+  /** The longest label a version may be given, in characters. */
+  versionLabelMaxLength: number;
 }
 
 /** The shipped values of `DocumentSettings`. */
@@ -224,6 +226,24 @@ export const DOCUMENT_DEFAULTS: Readonly<DocumentSettings> = Object.freeze({
   filenameMaxLength: 255,
   keyFilenameMaxLength: 120,
   contentTypeMaxLength: 255,
+  versionLabelMaxLength: 100,
+});
+
+/** Keeping only a document's newest versions, as the owner's `app_settings.keep_versions` says. */
+export interface VersionSettings {
+  /** The most versions per document the owner may ask to keep, short of all of them. */
+  maxKeepVersions: number;
+  /**
+   * How old a version is before the sweeper counts or deletes it, unless it is live. A younger one may be an update
+   * whose bytes are still arriving.
+   */
+  pruneMinAgeMinutes: number;
+}
+
+/** The shipped values of `VersionSettings`. */
+export const VERSION_DEFAULTS: Readonly<VersionSettings> = Object.freeze({
+  maxKeepVersions: 1000,
+  pruneMinAgeMinutes: 60,
 });
 
 /** Scanning a bucket for files already in it (`scanBucket`). */
@@ -304,6 +324,8 @@ export interface McpSettings {
   inlineBinaryBytes: number;
   /** The most UTF-8 bytes of text `upload_document` takes. A larger file goes through `create_upload`. */
   inlineUploadBytes: number;
+  /** The most edits one `update_document` applies. */
+  maxEditsPerUpdate: number;
   /** How long the presigned PUT `create_upload` hands out works. Shorter than `UPLOAD_DEFAULTS.pendingTtlMinutes`. */
   uploadUrlTtlMinutes: number;
   /** How many documents `list_documents` answers with at most, and by default. */
@@ -320,6 +342,7 @@ export const MCP_DEFAULTS: Readonly<McpSettings> = Object.freeze({
   inlineTextBytes: 262_144,
   inlineBinaryBytes: 10_485_760,
   inlineUploadBytes: 5_242_880,
+  maxEditsPerUpdate: 100,
   uploadUrlTtlMinutes: 15,
   pageSize: 50,
   maxPresignedPutBytes: 5_368_709_120,

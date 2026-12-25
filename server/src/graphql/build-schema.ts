@@ -60,10 +60,10 @@ export function createSchema(db: DB): GeneratedData<DB, 'loose'> {
     // Sessions and magic-link tokens are only ever touched through better-auth,
     // and the OIDC pairing holds credentials only the server reads.
     // A bucket's sealed secret is read only by the storage registry, never through the API, and a share link's
-    // sealed URL only by `ShareLink.url`.
+    // sealed URL only by `ShareLink.url`. No version the API answers has `prunedAt` set.
     exclude: {
       tables: [...AUTH_TABLES, ...SERVER_TABLES],
-      columns: { buckets: ['secretAccessKeyEnc'], shareLinks: ['urlEnc'] },
+      columns: { buckets: ['secretAccessKeyEnc'], documentVersions: ['prunedAt'], shareLinks: ['urlEnc'] },
     },
     // `bucket_provider` reads as `BucketProvider`, not drizzle-graphql's `BucketProviderEnum`.
     enumNameMapper: ({ enumName }) => (enumName === undefined ? undefined : ENUM_NAMES[enumName]),

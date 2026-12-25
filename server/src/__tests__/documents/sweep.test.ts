@@ -1,8 +1,15 @@
-import { DocumentStatus, documents, documentVersions, type NewDocument } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  appSettings,
+  DocumentStatus,
+  documents,
+  documentVersions,
+  type NewDocument,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';
-import { sweepPendingUploads } from '../../documents/sweep.ts';
+import { startSweeper, sweepPendingUploads } from '../../documents/sweep.ts';
 import {
   closeTestDb,
   createTestDb,
@@ -11,13 +18,14 @@ import {
   createUser,
   insertBucket,
   insertDocument,
+  insertLiveVersion,
   resetTestDb,
   type TestDb,
   type TestStorageDeps,
 } from '../helpers.ts';
 
 const NOW = new Date('2026-11-19T12:00:00Z');
-const { pendingTtlMinutes } = UPLOAD_DEFAULTS;
+const { pendingTtlMinutes, sweepIntervalMinutes } = UPLOAD_DEFAULTS;
 
 /**
  * A time some minutes before `NOW`.
@@ -29,7 +37,7 @@ function minutesAgo(minutes: number): Date {
   return new Date(NOW.getTime() - minutes * SECONDS_PER_MINUTE * MS_PER_SECOND);
 }
 
-describe('sweepPendingUploads', () => {
+describe('the sweeper', () => {
   let db: TestDb;
   let deps: TestStorageDeps;
   let owner: string;
@@ -40,6 +48,11 @@ describe('sweepPendingUploads', () => {
   });
 
   afterAll(() => closeTestDb(db));
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   beforeEach(async () => {
     await resetTestDb(db);
@@ -99,5 +112,49 @@ describe('sweepPendingUploads', () => {
     await documentFrom(pendingTtlMinutes + 1, { bucketId: rotated });
     expect(await sweepPendingUploads({ db, storage: deps.storage }, {}, NOW)).toBe(1);
     expect(await remainingIds()).toEqual([]);
+  });
+
+  describe('on its timer', () => {
+    let pendingId: string;
+    let documentId: string;
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const pending = await documentFrom(0, { updatedAt: new Date(0) });
+      const document = await documentFrom(0, { status: DocumentStatus.Ready, createdAt: new Date(0) });
+      await insertLiveVersion(db, document);
+      await db.update(appSettings).set({ keepVersions: 1 });
+      pendingId = pending.id;
+      documentId = document.id;
+    });
+
+    /** Starts the sweeper and lets its timer fire once. */
+    function sweepOnce(): void {
+      const sweeper = startSweeper({ db, storage: deps.storage });
+      vi.advanceTimersByTime(sweepIntervalMinutes * SECONDS_PER_MINUTE * MS_PER_SECOND);
+      sweeper.stop();
+    }
+
+    /** How many versions a document has. */
+    const versionsOf = (id: string): Promise<number> =>
+      db.$count(documentVersions, eq(documentVersions.documentId, id));
+
+    it('drops unfinished uploads and prunes old versions', async () => {
+      sweepOnce();
+
+      await expect.poll(() => versionsOf(documentId)).toBe(1);
+      expect(await remainingIds()).toEqual([documentId]);
+    });
+
+    it('prunes old versions even when the unfinished uploads cannot be read', async () => {
+      vi.spyOn(db, 'select').mockImplementationOnce(() => {
+        throw new Error('the database went away');
+      });
+
+      sweepOnce();
+
+      await expect.poll(() => versionsOf(documentId)).toBe(1);
+      expect(await remainingIds()).toEqual([pendingId, documentId].sort());
+    });
   });
 });

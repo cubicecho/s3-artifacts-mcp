@@ -33,6 +33,8 @@ export interface AppSettingsFixture {
   defaultLinkExpiryHours: number;
   defaultLinkPermission: ShareLinkPermission;
   artifactCdnHosts: readonly string[];
+  /** 0 keeps every version. */
+  keepVersions: number;
   updatedAt: string;
 }
 
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: AppSettingsFixture = Object.freeze({
   defaultLinkExpiryHours: 24,
   defaultLinkPermission: 'download',
   artifactCdnHosts: ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com'],
+  keepVersions: 0,
   updatedAt: '2026-11-01T10:00:00.000Z',
 });
 
@@ -53,6 +56,7 @@ export const LIMITS = Object.freeze({
   minLinkExpiryHours: 1,
   maxLinkExpiryHours: 168,
   maxArtifactCdnHosts: 20,
+  maxKeepVersions: 1000,
 });
 
 /** Where a fixture's URL points: a bucket's public endpoint, signed. */

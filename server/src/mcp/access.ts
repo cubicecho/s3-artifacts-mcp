@@ -6,6 +6,7 @@ import {
   DocumentStatus,
   documents,
   documentTags,
+  documentVersions,
   tags,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, asc, count, desc, eq, exists, ilike, inArray, or, type SQL, sql } from 'drizzle-orm';
@@ -245,6 +246,35 @@ export async function bucketDocumentTags(
     names.set(documentId, [...(names.get(documentId) ?? []), name]);
   }
   return names;
+}
+
+/**
+ * The numbers of the versions that rows already read were serving, by version id.
+ *
+ * @param db - The database.
+ * @param bucket - The endpoint's bucket.
+ * @param rows - Documents already read through this module.
+ * @returns Each live version's number. A pending document adds none.
+ *
+ * @remarks
+ * It goes by each row's own `liveVersionId`, so the number belongs to the bytes that row names, even when another
+ * version has gone live since it was read.
+ */
+export async function bucketVersionNumbers(
+  db: DB,
+  bucket: Bucket,
+  rows: readonly Document[],
+): Promise<Map<string, number>> {
+  const versionIds = rows.map(({ liveVersionId }) => liveVersionId).filter((id) => id !== null);
+  if (versionIds.length === 0) {
+    return new Map();
+  }
+  const versions = await db
+    .select({ id: documentVersions.id, number: documentVersions.number })
+    .from(documentVersions)
+    .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+    .where(and(inBucket(bucket), inArray(documentVersions.id, versionIds)));
+  return new Map(versions.map(({ id, number }) => [id, number]));
 }
 
 /** One of the owner's tags, and how many of the bucket's documents carry it. */

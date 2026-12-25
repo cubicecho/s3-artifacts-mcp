@@ -90,6 +90,7 @@ describe('the document versions migration', () => {
         label: null,
         created_by: 'owner',
         created_at: new Date(CREATED_AT),
+        pruned_at: null,
       },
     ]);
   });

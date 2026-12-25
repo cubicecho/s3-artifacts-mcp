@@ -114,9 +114,9 @@ endpoint is the field people get wrong**: read
 
 **4. Connect Claude Code.** Make a key in **Settings → API keys** with
 **New key**; it is shown once. In **Settings → MCP**, turn on **Reachable over
-MCP** for the bucket, and **Writable** so the agent can upload and share. Copy
-the Claude Code command shown under the bucket, put your key in it, and run it
-where Claude Code runs:
+MCP** for the bucket, and **Writable** so the agent can upload, update text
+documents and share. Copy the Claude Code command shown under the bucket, put
+your key in it, and run it where Claude Code runs:
 
 ```bash
 claude mcp add --transport http artifacts http://nas.local:3005/mcp/b/artifacts \
@@ -217,10 +217,11 @@ with MCP off answer the same 404.
 The tools are `list_documents`, `get_document` and `list_tags` on every bucket
 (text up to 256 KiB comes back as text, an image or PDF up to 10 MiB as an
 embedded resource), and on a writable one `upload_document`, `create_upload`,
-`complete_upload`, `create_share_link` and `tag_document`. Tags are named, not
+`complete_upload`, `create_share_link`, `tag_document` and `update_document`. Tags are named, not
 picked by id: a name matches ignoring case, and one you have no tag for is
 made. `list_documents` filters by `tags` with `match: "any"` or `"all"`, and
-every document a tool answers carries its tags.
+every document a tool answers carries its tags and `liveVersion`, the number of
+the version it serves.
 
 ## How an agent uploads
 
@@ -259,6 +260,44 @@ tool tells the agent to give you `shareLink.url` and its expiry. A `share`
 that leaves something out takes your defaults from Settings → General (24
 hours and download, to start), and the link is listed in Settings → Share links
 as made over MCP.
+
+## How an agent updates a document
+
+`update_document` changes a text document in place. The document keeps its id, so
+its permanent URL (`/a/<id>`) shows the change on the next load:
+
+```
+update_document({ id, baseVersion: 3, edits: [{ old_str: 'Draft', new_str: 'Final' }], label })
+  → { document }   with liveVersion: 4
+```
+
+- **`edits` or `text`.** Edits apply in order, and each `old_str` must occur
+  exactly once. If one doesn't, none is made and the answer says which. `text`
+  replaces the whole document. The limits are `upload_document`'s, and only UTF-8
+  text can be updated.
+- **`baseVersion` is the `liveVersion` the agent read.** If another version has gone
+  live since, nothing is changed: the answer is an error with the code `CONFLICT`,
+  the live version's number and its text (up to 256 KiB), for the agent to merge
+  into.
+- **Earlier versions are kept,** every one of them unless you set a
+  [limit](#old-versions). A share link opens the version it was made for, so it
+  doesn't show the change.
+- **A document that has been updated can't be moved to another bucket** while it has
+  more than one version.
+
+### Old versions
+
+Each version is a file in your bucket, so a document that is updated often takes
+more space every time. **Settings → General → Versions of a document** can keep only
+the last few of each, from 1 to 1,000. It starts on keeping every version.
+
+- **The live version is never deleted.** When it is older than the last few, it is kept as
+  well as them.
+- **Deleted versions are gone for good,** from the bucket too. It happens within
+  minutes, but never to a version less than an hour old.
+- **A share link to a deleted version stops working** and shows as revoked. The
+  document's permanent URL isn't affected.
+- **If the bucket refuses the delete,** the server tries again every few minutes.
 
 ## Share links
 
@@ -323,7 +362,7 @@ bucket and not by this app.
   default permission are set in Settings → General.
 - **A single link cannot be revoked before it expires.** The bucket checks the
   signature, not our database. "Remove from list" forgets a link here; the URL
-  keeps working until it expires.
+  keeps working until it expires or its version is deleted.
 - **Moving a document to another bucket** copies its file there through the
   server, in the background, then deletes the old one. Its title and tags stay.
   Every share link for it stops working, and MCP clients find it at the other
@@ -332,7 +371,8 @@ bucket and not by this app.
   the object to a new key and deletes the old one, so every link made so far
   answers 404 and shows as revoked. A file a scan found leaves the path you put
   it at for one the app makes. If the bucket refuses the delete, nothing is
-  revoked and the app says so.
+  revoked and the app says so. A link also dies with its version, when you keep
+  only the [last versions](#old-versions).
 - **Rotating the bucket's access key** kills every link signed with it. The
   bucket form says so when you change the key.
 - **Changing `BETTER_AUTH_SECRET`** signs you out, makes every stored bucket
@@ -352,7 +392,7 @@ bucket and not by this app.
 ## Configuration
 
 **The server reads only these.** Everything else (buckets, the upload limit,
-share-link defaults, OIDC) is set in the app.
+share-link defaults, how many versions are kept, OIDC) is set in the app.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -489,8 +529,8 @@ are untouched.
 - **Releases up to 2.0.0 ignore a key's bucket limit.** Before going back to one,
   revoke your limited keys, or they reach every bucket you shared over MCP.
 - **A share link is a bearer URL.** Anyone who has it can open the file until it
-  expires, at most 7 days, or until you revoke all of the document's links. It
-  is stored encrypted, and shown only to you.
+  expires, at most 7 days, until you revoke all of the document's links, or until
+  the version it opens is deleted. It is stored encrypted, and shown only to you.
 - **The bucket's public endpoint is public.** Without a valid signature it
   refuses every request, but it is reachable; give it TLS too if links leave
   your network.
@@ -552,8 +592,8 @@ npm run db:down           # stop Postgres and RustFS
 
 The integration tests run against a real bucket: the storage, the content
 routes, and the MCP acceptance test (upload with tags and a share, open the link
-with no credentials, a binary file through a presigned PUT, then a re-key and a
-404). They are skipped unless `S3AM_IT_ENDPOINT` is set, and delete every
+with no credentials, a page updated at its URL, a binary file through a presigned
+PUT, then a re-key and a 404). They are skipped unless `S3AM_IT_ENDPOINT` is set, and delete every
 object they make. Against the dev RustFS:
 
 ```bash

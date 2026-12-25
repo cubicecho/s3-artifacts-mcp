@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "4f0b175c-41dc-4e27-9d9a-4725d987bdf9",
+  "prevIds": [
+    "ed5ae9af-abe8-47aa-939e-a42b28d2529d"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "app_settings",
+        "keep_versions"
+      ],
+      "writes": [
+        "s|col|public.app_settings.keep_versions",
+        "n|col|public.app_settings.keep_versions",
+        "e|col|public.app_settings.keep_versions"
+      ],
+      "reads": [
+        "n|tbl|public.app_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "document_versions",
+        "pruned_at"
+      ],
+      "writes": [
+        "s|col|public.document_versions.pruned_at",
+        "n|col|public.document_versions.pruned_at",
+        "e|col|public.document_versions.pruned_at"
+      ],
+      "reads": [
+        "n|tbl|public.document_versions",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_settings",
+        "name": "keep_versions",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "document_versions",
+        "name": "pruned_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

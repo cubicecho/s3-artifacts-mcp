@@ -59,11 +59,11 @@ One phrase per folder: the concept it holds.
 | `server/src/api-keys/` | Minting and revoking API keys, and their bucket limit |
 | `server/src/buckets/` | Bucket input, presets, the connection test, the bucket resolvers |
 | `server/src/storage/` | The `Storage` interface, its S3 implementation, and the per-bucket registry |
-| `server/src/documents/` | The document lifecycle: create, versions, upload and download streams, scan, re-key, move and mover, sweep, content URLs |
+| `server/src/documents/` | The document lifecycle: create, versions, upload and download streams, scan, re-key, delete, move and mover, sweep and prune, content URLs |
 | `server/src/share-links/` | Signing share links, their expiry and their worked-out state |
 | `server/src/tags/` | Tag name rules (shared with MCP), tagging, the tag resolvers |
 | `server/src/app-settings/` | The owner's settings row: read, bounds, update |
-| `server/src/mcp/` | The per-bucket MCP endpoint, its bucket scope (`access`), tools and uploads |
+| `server/src/mcp/` | The per-bucket MCP endpoint, its bucket scope (`access`), tools, uploads and updates |
 | `server/src/__tests__/` | Server tests, in the same folders as `server/src/`; `helpers.ts` and the in-memory storage at its root |
 | `db/src/` | The connection (`db/src/index.ts`), `db/src/schema.ts`, `db/src/relations.ts` (drives the GraphQL schema), `db/src/migrate.ts`, `db/src/defaults.ts` |
 | `db/src/models/` | One file per table group: auth, users, sso-providers, buckets, documents, document-versions, document-moves, share-links, app-settings, tags, document-tags |

@@ -1,15 +1,17 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
-import { documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { documentVersions } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { bothEras, type Client } from '@cubicecho/server-kit/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SecretPurpose } from '../../core/secrets.ts';
-import { HttpStatus } from '../../core/wire.ts';
+import { HttpStatus, MS_PER_HOUR } from '../../core/wire.ts';
 import { createDocumentMover } from '../../documents/mover.ts';
+import { pruneVersions } from '../../documents/prune.ts';
+import { listVersions } from '../../documents/versions.ts';
 import { createApp } from '../../http/app.ts';
 import { mcpPath } from '../../mcp/endpoint.ts';
-import { createStorageRegistry } from '../../storage/registry.ts';
+import { createStorageRegistry, type StorageRegistry } from '../../storage/registry.ts';
 import { createS3Storage } from '../../storage/s3.ts';
 import {
   closeTestDb,
@@ -61,6 +63,8 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
     let db: TestDb;
     let server: Server;
     let client: Client;
+    let registry: StorageRegistry;
+    let origin: string;
     let owner: string;
     let owners: () => ReturnType<typeof createClient>;
     /** Every key an object may have been put at, deleted at the end whatever happened. */
@@ -82,9 +86,9 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
       return JSON.parse(first.text);
     }
 
-    /** Notes the key every document in the test database has now, so the end deletes it. */
+    /** Notes the key every version in the test database has now, so the end deletes it. */
     async function rememberKeys(): Promise<void> {
-      for (const row of await db.select({ objectKey: documents.objectKey }).from(documents)) {
+      for (const row of await db.select({ objectKey: documentVersions.objectKey }).from(documentVersions)) {
         keys.add(row.objectKey);
       }
     }
@@ -94,7 +98,7 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
       const auth = createTestAuth(db).auth;
       const secrets = createTestSecrets();
       owner = await createUser(db, 'owner@example.com');
-      const registry = createStorageRegistry({ db, secrets });
+      registry = createStorageRegistry({ db, secrets });
       await insertBucket(db, secrets, owner, {
         slug,
         endpoint: connection.endpoint,
@@ -122,7 +126,8 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
       if (address === null || typeof address === 'string') {
         throw new Error('expected the test server to listen on a TCP port');
       }
-      const url = new URL(mcpPath(slug), `http://127.0.0.1:${address.port}`);
+      origin = `http://127.0.0.1:${address.port}`;
+      const url = new URL(mcpPath(slug), origin);
       client = await connectOn(
         { fetch: (request) => fetch(request) },
         { url: url.href, headers: { authorization: `Bearer ${key}` } },
@@ -160,6 +165,56 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
       expect(opened.headers.get('content-disposition')).toBe(
         `attachment; filename="Quarterly report.md"; filename*=UTF-8''Quarterly%20report.md`,
       );
+    });
+
+    it('changes one line of a page, which shows at the same URL, and refuses a stale update', async () => {
+      const uploaded = await ok('upload_document', {
+        filename: 'Status.html',
+        contentType: 'text/html',
+        text: '<h1>Status</h1>\n<p>Draft</p>\n',
+      });
+      await rememberKeys();
+      const { id, liveVersion: baseVersion } = uploaded.document;
+      const page = new URL(`/a/${id}`, origin);
+      expect(await (await fetch(page)).text()).toContain('<p>Draft</p>');
+
+      const edits = [{ old_str: '<p>Draft</p>', new_str: '<p>Final. Café.</p>' }];
+      const updated = await ok('update_document', { id, edits, baseVersion });
+      await rememberKeys();
+      expect(updated.document).toMatchObject({ id, liveVersion: baseVersion + 1 });
+      const text = '<h1>Status</h1>\n<p>Final. Café.</p>\n';
+      expect(await (await fetch(page)).text()).toBe(text);
+
+      const stale = await client.callTool({
+        name: 'update_document',
+        arguments: { id, text: 'overwritten', baseVersion },
+      });
+      expect(stale.isError).toBe(true);
+      const [answer, live] = stale.content as Array<{ text: string }>;
+      expect(JSON.parse(answer.text)).toMatchObject({ code: 'CONFLICT', document: { liveVersion: baseVersion + 1 } });
+      expect(live.text).toBe(text);
+      expect(await (await fetch(page)).text()).toBe(text);
+    });
+
+    it('deletes the files of the versions past the owner’s limit, and with the document every other', async () => {
+      const uploaded = await ok('upload_document', { filename: 'Log.md', contentType: 'text/markdown', text: 'one' });
+      const { id } = uploaded.document;
+      await ok('update_document', { id, text: 'two', baseVersion: 1 });
+      await ok('update_document', { id, text: 'three', baseVersion: 2 });
+      await rememberKeys();
+      const [first, second, third] = await listVersions(db, id);
+      const sizeAt = async (key: string) => (await storage.head(key))?.size ?? null;
+      await owners().expectOk('mutation { updateAppSettings(input: { keepVersions: 2 }) { keepVersions } }');
+
+      const later = new Date(Date.now() + 2 * MS_PER_HOUR);
+      expect(await pruneVersions({ db, storage: registry }, {}, later)).toBe(1);
+      expect(await sizeAt(first.objectKey)).toBeNull();
+      expect(await sizeAt(second.objectKey)).toBe('two'.length);
+      expect(await sizeAt(third.objectKey)).toBe('three'.length);
+
+      await owners().expectOk('mutation ($id: UUID!) { deleteDocument(id: $id) }', { id });
+      expect(await sizeAt(second.objectKey)).toBeNull();
+      expect(await sizeAt(third.objectKey)).toBeNull();
     });
 
     describe('a binary file through create_upload', () => {

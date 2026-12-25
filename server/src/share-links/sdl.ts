@@ -14,7 +14,7 @@ export const SHARE_LINKS_SDL = parse(`
     active
     "Past its expiry: the bucket refuses it."
     expired
-    "The document was re-keyed (\`rekeyDocument\`) since, so the key it was signed for holds nothing."
+    "The document was re-keyed or moved, or the version it opens was deleted, so the key it was signed for holds nothing."
     revoked
   }
 
@@ -47,9 +47,9 @@ export const SHARE_LINKS_SDL = parse(`
       label: String
     ): ShareLink!
     """
-    Removes a share link from the list. The URL keeps working until it expires, since the bucket checks the
-    signature and not this list; \`rekeyDocument\` is what stops it. NOT_FOUND for a link that is missing or
-    someone else's.
+    Removes a share link from the list. The URL keeps working, since the bucket checks the signature and not this
+    list, until it expires, \`rekeyDocument\` revokes the document's links, or the version it opens is deleted.
+    NOT_FOUND for a link that is missing or someone else's.
     """
     deleteShareLink(id: UUID!): Boolean!
   }

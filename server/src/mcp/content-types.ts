@@ -8,6 +8,10 @@ const TEXT_LIKE =
 const INLINE_BINARY = /^(?:image\/[\w.+-]+|application\/pdf)$/;
 /** A `charset` parameter, in any case. */
 const CHARSET_PARAM = /;\s*charset\s*=/i;
+/** The charset a type names, without its quotes. */
+const CHARSET_VALUE = /;\s*charset\s*=\s*"?([^\s;"]+)/i;
+/** The names a type may give UTF-8. */
+const UTF8_NAMES: ReadonlySet<string> = new Set(['utf-8', 'utf8']);
 /** What `upload_document` stores text as. */
 const UTF8_CHARSET = 'charset=utf-8';
 
@@ -51,4 +55,15 @@ export function isInlineBinary(contentType: string): boolean {
 export function utf8ContentType(contentType: string): string {
   const isUnnamedText = isTextLike(contentType) && CHARSET_PARAM.test(contentType) === false;
   return isUnnamedText ? `${contentType}; ${UTF8_CHARSET}` : contentType;
+}
+
+/**
+ * Whether text of this type is UTF-8, as far as the type says.
+ *
+ * @param contentType - The type as stored.
+ * @returns True when it names UTF-8 or no charset at all.
+ */
+export function mayBeUtf8(contentType: string): boolean {
+  const charset = CHARSET_VALUE.exec(contentType)?.[1];
+  return charset === undefined || UTF8_NAMES.has(charset.toLowerCase());
 }

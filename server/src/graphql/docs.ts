@@ -9,11 +9,12 @@ const TABLE_DOCS: Readonly<Record<string, string>> = Object.freeze({
   buckets:
     'A bucket on an S3-compatible service, with its own endpoint, region and credentials. Its secret is never returned.',
   documents: 'A file uploaded through the app into one of the owner’s buckets.',
-  documentVersions: 'One set of bytes a document has had. Every document has a version 1, and serves its live version.',
+  documentVersions:
+    'One set of bytes a document has had, numbered from 1. A document serves its live version, and older ones go once there are more than `AppSettings.keepVersions`.',
   documentMoves:
     'A document on its way to another of the owner’s buckets, or a move that failed. A finished move has none.',
   shareLinks:
-    'A presigned URL for a document, signed on its bucket’s public endpoint. It works until it expires or the document is re-keyed, whatever this list says.',
+    'A presigned URL for a document, signed on its bucket’s public endpoint. It works until it expires or the file it opens is re-keyed, moved or deleted, whatever this list says.',
   appSettings: 'What the owner set in Settings → General. Each value is checked against `appSettingsLimits`.',
   tags: 'One of the owner’s tags, which is how documents are organised. A name is unique to its owner, ignoring case.',
   documentTags: 'A tag on a document. Deleting the tag or the document removes it.',
@@ -92,6 +93,8 @@ const COLUMN_DOCS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     defaultLinkExpiryHours: 'How long a new share link lasts when its maker names no expiry, in hours.',
     defaultLinkPermission: 'What a new share link lets its holder do when its maker names nothing.',
     artifactCdnHosts: 'The CDNs an artifact page may load scripts and styles from, and connect to, as bare hosts.',
+    keepVersions:
+      'How many of each document’s newest versions are kept. The live one is kept too when it is older than those. 0 keeps every version.',
   }),
 });
 

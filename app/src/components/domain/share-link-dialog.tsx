@@ -155,8 +155,8 @@ export function ShareLinkDialog({ documentId, title, defaults, limits, onCreated
               />
             )}
             <p className="text-foreground/60 text-sm">
-              It stays in the document’s list, where it can be copied again. It cannot be stopped on its own before it
-              expires; revoking all of the document’s links does.
+              It stays in the document’s list, where it can be copied again. It works until it expires, all of the
+              document’s links are revoked, or the version it opens is deleted.
             </p>
           </div>
         }

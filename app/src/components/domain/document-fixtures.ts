@@ -357,6 +357,7 @@ export function documentServer(
         defaultLinkExpiryHours: 24,
         defaultLinkPermission: 'download',
         artifactCdnHosts: [],
+        keepVersions: 0,
         updatedAt: '2026-11-01T10:00:00.000Z',
       }),
       documents: (_parent: unknown, args: { where?: DocumentWhere | null }) =>
