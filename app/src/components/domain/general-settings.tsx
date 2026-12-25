@@ -158,6 +158,7 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
     listeners: { onChange: () => setSaved(false) },
     onSubmit: async ({ value }) => {
       setRefusal(undefined);
+      const isLimited = value.retention === Retention.Last;
       const artifactCdnHosts = parseCdnHosts(value.artifactCdnHosts);
       let savedHosts: readonly (string | null)[] = artifactCdnHosts;
       try {
@@ -168,7 +169,7 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
               defaultLinkExpiryHours: value.defaultLinkExpiryHours,
               defaultLinkPermission: permissionOf(value.defaultLinkPermission),
               artifactCdnHosts,
-              keepVersions: value.retention === Retention.Last ? value.keepVersions : KEEP_EVERY_VERSION,
+              keepVersions: isLimited ? value.keepVersions : KEEP_EVERY_VERSION,
             },
           },
         });
