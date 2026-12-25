@@ -268,9 +268,9 @@ document's own key, size, type and hash are a copy of its live version's
 
 #### Version limit (keep every version, keep the last N)
 
-How many of each document's versions are kept. Every one is, until the owner sets a number;
-the live version counts towards it and always stays. Owner: `app_settings.keep_versions`,
-where 0 keeps every version (`db/src/models/app-settings.ts::KEEP_EVERY_VERSION`).
+How many of each document's newest versions are kept. Every one is, until the owner sets a
+number; the live version always stays, on top of that number when it is older than those.
+Owner: `app_settings.keep_versions`, where 0 keeps every version (`db/src/models/app-settings.ts::KEEP_EVERY_VERSION`).
 
 #### Prune
 

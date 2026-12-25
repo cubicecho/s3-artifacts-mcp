@@ -32,8 +32,8 @@ point a failure leaves something the next sweep can finish
 - **`app_settings.keep_versions` is a number, and 0 keeps every version.** It is the default,
   so an upgrade deletes nothing. It isn't null, because `updateAppSettings` reads a null as
   "unchanged".
-- **The live version counts towards the limit and is never pruned,** even when it is older
-  than the last N.
+- **The newest N are kept, and the live version is never pruned.** When it is older than
+  those N, it is kept as well, so the document has N + 1.
 - **A version under an hour old is neither pruned nor counted,** unless it is live. Its row
   comes before its bytes, so it may be an update that is still running or about to fail.
 - **A pruned version's links read as revoked** once its row goes.

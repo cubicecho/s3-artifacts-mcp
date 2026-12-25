@@ -32,8 +32,8 @@ type StampedVersion = Pick<DocumentVersion, 'id' | 'documentId' | 'objectKey'> &
  * @returns The subquery: each version's `id` and `documentId`.
  *
  * @remarks
- * A live version counts towards its document's limit and is never selected. One left out for its age doesn't count,
- * since its update may yet fail. Nor does one already stamped.
+ * The newest up to the limit stay, and so does the live version when it is older than those. A version left out for
+ * its age doesn't count, since its update may yet fail. Nor does one already stamped.
  */
 function versionsPastLimit(db: Pick<DB, 'select'>, cutoff: Date) {
   const isLive = eq(documentVersions.id, documents.liveVersionId);

@@ -35,8 +35,9 @@ export const APP_SETTINGS_SDL = parse(`
     """
     artifactCdnHosts: [String!]
     """
-    How many of each document's versions are kept, the live one among them: 1 to \`maxKeepVersions\`, or 0 for every
-    version. Older ones are deleted within minutes, once they are an hour old, and their share links stop working.
+    How many of each document's newest versions are kept: 1 to \`maxKeepVersions\`, or 0 for every version. Older ones
+    are deleted within minutes, once they are an hour old, and their share links stop working. The live version is
+    always kept, even when it is older than those.
     """
     keepVersions: Int
   }

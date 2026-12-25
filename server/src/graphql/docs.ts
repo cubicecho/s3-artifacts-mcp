@@ -93,7 +93,8 @@ const COLUMN_DOCS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
     defaultLinkExpiryHours: 'How long a new share link lasts when its maker names no expiry, in hours.',
     defaultLinkPermission: 'What a new share link lets its holder do when its maker names nothing.',
     artifactCdnHosts: 'The CDNs an artifact page may load scripts and styles from, and connect to, as bare hosts.',
-    keepVersions: 'How many of each document’s versions are kept, the live one among them. 0 keeps every version.',
+    keepVersions:
+      'How many of each document’s newest versions are kept. The live one is kept too when it is older than those. 0 keeps every version.',
   }),
 });
 

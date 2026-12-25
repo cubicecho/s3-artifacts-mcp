@@ -21,7 +21,7 @@ export interface AppSettingsSettings {
   defaultLinkPermission: 'view' | 'download';
   /** The CDNs an artifact page may load scripts and styles from, and connect to: bare hosts, each with an optional port. */
   artifactCdnHosts: readonly string[];
-  /** How many of each document's versions are kept, the live one among them. 0 keeps every version. */
+  /** How many of each document's newest versions are kept, besides an older live one. 0 keeps every version. */
   keepVersions: number;
 }
 

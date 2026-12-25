@@ -109,7 +109,7 @@ export function uploadLimitError(
 }
 
 /**
- * What is wrong with a number of versions as typed. The server checks it too.
+ * What is wrong with a number of versions as typed.
  *
  * @param count - How many to keep, or null when nothing that reads as a number was typed.
  * @param maxKeepVersions - The most the server allows.
@@ -249,7 +249,7 @@ function GeneralSettingsForm({ settings, limits }: GeneralSettingsFormProps) {
                     label="Versions to keep"
                     integer
                     className="max-w-xs"
-                    description={`For each document, the live version among them. From 1 to ${limits.maxKeepVersions}.`}
+                    description={`For each document, from 1 to ${limits.maxKeepVersions}. A live version older than these is kept too.`}
                     validators={{ onChange: ({ value }) => keepVersionsError(value, limits.maxKeepVersions) }}
                   />
                 )

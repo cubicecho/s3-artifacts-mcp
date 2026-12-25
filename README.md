@@ -291,8 +291,8 @@ Each version is a file in your bucket, so a document that is updated often takes
 more space every time. **Settings → General → Versions of a document** can keep only
 the last few of each, from 1 to 1,000. It starts on keeping every version.
 
-- **The live version counts as one of them and is never deleted,** even when it is older
-  than the last few.
+- **The live version is never deleted.** When it is older than the last few, it is kept as
+  well as them.
 - **Deleted versions are gone for good,** from the bucket too. It happens within
   minutes, but never to a version less than an hour old.
 - **A share link to a deleted version stops working** and shows as revoked. The
