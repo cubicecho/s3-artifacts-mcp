@@ -33,7 +33,7 @@ flowchart LR
   makes a document there, and the same call makes its share link, whose URL the agent
   gives its user.
 - **The owner manages:** buckets, documents (upload, scan, rename, go back to an earlier version,
-  move, re-key, delete),
+  label a version, move, re-key, delete),
   tags, share links, API keys and app settings, all through the app.
 - **A recipient opens a share link** straight from the bucket. Nothing in this system is
   in the path.

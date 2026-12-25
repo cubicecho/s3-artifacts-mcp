@@ -10,6 +10,7 @@ import {
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DOCUMENT_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import { dropVersion, makeVersionLive } from '../../documents/versions.ts';
 import { createStorageRegistry, type StorageRegistry } from '../../storage/registry.ts';
@@ -33,9 +34,11 @@ import { createMemoryBackend, type MemoryBackend, type MemoryStorage } from '../
 
 const SET_LIVE =
   'mutation ($id: UUID!) { setLiveVersion(id: $id) { id objectKey size contentType liveVersion { id number } } }';
+const LABEL = 'mutation ($id: UUID!, $label: String) { labelVersion(id: $id, label: $label) { id number label } }';
 const SHARE = 'mutation ($id: UUID!) { createShareLink(documentId: $id) { id } }';
 const LINK_STATES = '{ shareLinks { state } }';
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
+const { versionLabelMaxLength } = DOCUMENT_DEFAULTS;
 const FIRST_TEXT = 'the first draft';
 const SECOND_TEXT = '<h1>The second draft</h1>';
 
@@ -75,6 +78,15 @@ describe("a document's versions", () => {
 
   const options = (): ClientOptions => ({ backend, secrets, storage });
   const client = () => createClient(db, owner, options());
+
+  /** The document's versions as they are now, oldest first. */
+  function versions(): Promise<DocumentVersion[]> {
+    return db
+      .select()
+      .from(documentVersions)
+      .where(eq(documentVersions.documentId, first.documentId))
+      .orderBy(documentVersions.number);
+  }
 
   /** The document's row as it is now. */
   async function reread(): Promise<Document> {
@@ -219,6 +231,39 @@ describe("a document's versions", () => {
       const refusal = await client().expectError(SET_LIVE, { id: first.id });
 
       expect(refusal.code).toBe(ErrorCode.BadUserInput);
+    });
+  });
+
+  describe('labelVersion', () => {
+    it.each([
+      { sent: '  Before the rewrite ', label: 'Before the rewrite' },
+      { sent: 'x'.repeat(versionLabelMaxLength), label: 'x'.repeat(versionLabelMaxLength) },
+      { sent: '   ', label: null },
+      { sent: null, label: null },
+    ])('sets "$sent" as $label', async ({ sent, label }) => {
+      await db.update(documentVersions).set({ label: 'An old label' }).where(eq(documentVersions.id, first.id));
+
+      const { labelVersion } = await client().expectOk(LABEL, { id: first.id, label: sent });
+
+      expect(labelVersion).toEqual({ id: first.id, number: 1, label });
+      expect(await versions()).toEqual([{ ...first, label }, second]);
+    });
+
+    it('refuses a label that is too long', async () => {
+      const refusal = await client().expectError(LABEL, {
+        id: first.id,
+        label: 'x'.repeat(versionLabelMaxLength + 1),
+      });
+
+      expect(refusal.code).toBe(ErrorCode.BadUserInput);
+      expect(await versions()).toEqual([first, second]);
+    });
+
+    it('answers NOT_FOUND for a stranger’s version, and labels nothing', async () => {
+      const refusal = await createClient(db, stranger, options()).expectError(LABEL, { id: first.id, label: 'Mine' });
+
+      expect(refusal.code).toBe(ErrorCode.NotFound);
+      expect(await versions()).toEqual([first, second]);
     });
   });
 

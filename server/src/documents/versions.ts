@@ -11,6 +11,7 @@ import {
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, asc, eq, inArray, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { DOCUMENT_DEFAULTS } from '../core/defaults.ts';
 import { objectKeyFor } from './keys.ts';
 
 // A document's versions and its live one. The document's own key, size, type and hash are a copy of its live
@@ -19,8 +20,16 @@ import { objectKeyFor } from './keys.ts';
 
 /** The number of the version a document is made with. */
 export const FIRST_VERSION = 1;
+const { versionLabelMaxLength } = DOCUMENT_DEFAULTS;
 /** A version's number, as a caller sends it. No larger than its column holds. */
 export const versionNumberSchema = z.int32().positive();
+/** A version's label, as the owner types it: trimmed, and absent when blank. */
+export const versionLabelSchema = z
+  .string()
+  .nullish()
+  .transform((value) => value?.trim() ?? '')
+  .pipe(z.string().max(versionLabelMaxLength, `A label can be at most ${versionLabelMaxLength} characters.`))
+  .transform((value) => (value === '' ? null : value));
 
 /** The id of version 1 of the document an `UPDATE documents` is changing. */
 const firstVersionId = sql`(

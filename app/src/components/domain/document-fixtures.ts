@@ -390,6 +390,7 @@ export function documentServer(
     sends: [] as string[],
     moveDocument: [] as { id: string; bucketId: string }[],
     setLiveVersion: [] as string[],
+    labelVersion: [] as { id: string; label: string | null }[],
   };
   const attempts = new Map<string, number>();
 
@@ -509,6 +510,15 @@ export function documentServer(
         }
         const { document, version } = findVersion(args.id);
         return Object.assign(document, serving(document, version));
+      },
+      labelVersion: (_parent: unknown, args: { id: string; label?: string | null }) => {
+        const label = args.label || null;
+        calls.labelVersion.push({ id: args.id, label });
+        const { document, version } = findVersion(args.id);
+        const labelled = { ...version, label };
+        // Replaced rather than changed in place: stories share the fixture's own objects.
+        document.versions = versionsOf(document).map((entry) => (entry.id === args.id ? labelled : entry));
+        return labelled;
       },
       moveDocument: (_parent: unknown, args: { id: string; bucketId: string }) => {
         if (options.moveRefusal) {

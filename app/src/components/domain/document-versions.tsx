@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { graphql } from '@/__generated__';
 import type { DocumentVersionCreator, DocumentVersionsQuery } from '@/__generated__/graphql';
 import { CardLayout } from '@/components/card-layout';
+import { VersionLabelDialog } from '@/components/domain/version-label-dialog';
 import { List } from '@/components/list';
 import { ListItem } from '@/components/list-item';
 import { LoadState } from '@/components/load-state';
@@ -11,7 +12,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DownloadButton } from '@/components/ui/download-button';
-import { CircleCheck, Eye } from '@/components/ui/icons';
+import { CircleCheck, Eye, Pencil } from '@/components/ui/icons';
 import { VERSION_LIST_DEFAULTS } from '@/defaults';
 import { fetchContentUrl } from '@/lib/content-url';
 import { describeError, messageOf } from '@/lib/error-message';
@@ -59,6 +60,15 @@ const SetLiveVersion = graphql(`
   }
 `);
 
+const LabelVersion = graphql(`
+  mutation LabelVersion($id: UUID!, $label: String) {
+    labelVersion(id: $id, label: $label) {
+      id
+      label
+    }
+  }
+`);
+
 /** Who added a version, as the list says it. */
 const CREATOR_LABELS = {
   owner: 'Added by you',
@@ -93,15 +103,16 @@ interface VersionRowProps {
   /** Asks for a URL that downloads it. */
   downloadUrl: () => Promise<string>;
   onDownloadError: (error: unknown) => void;
+  onLabel: () => void;
   onMakeLive: () => void;
 }
 
 /**
  * One version, which opens in the preview: its number and label, who added it, its size and when. Every one can be
- * downloaded, and any but the live one made live.
+ * labelled and downloaded, and any but the live one made live.
  */
 function VersionRow(props: VersionRowProps) {
-  const { version, path, isLive, isShown, busy, filename, downloadUrl, onDownloadError, onMakeLive } = props;
+  const { version, path, isLive, isShown, busy, filename, downloadUrl, onDownloadError, onLabel, onMakeLive } = props;
   const name = `Version ${version.number}`;
   return (
     <ListItem
@@ -126,6 +137,13 @@ function VersionRow(props: VersionRowProps) {
               onClick={onMakeLive}
             />
           )}
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label={`Label ${name}`}
+            iconSlot={<Pencil aria-hidden />}
+            onClick={onLabel}
+          />
           <DownloadButton label={`Download ${name}`} filename={filename} href={downloadUrl} onError={onDownloadError} />
         </>
       }
@@ -169,6 +187,8 @@ export function DocumentVersions({ documentId, filename, shownNumber }: Document
   const client = useApolloClient();
   const result = useQuery(DocumentVersionsDocument, { variables: { id: documentId } });
   const [setLiveVersion, rollback] = useMutation(SetLiveVersion);
+  const [labelVersion] = useMutation(LabelVersion);
+  const [labelling, setLabelling] = useState<ListedVersion | null>(null);
   const [showingAll, setShowingAll] = useState(false);
   const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
 
@@ -224,6 +244,7 @@ export function DocumentVersions({ documentId, filename, shownNumber }: Document
                       message: describeError(error),
                     })
                   }
+                  onLabel={() => setLabelling(version)}
                   onMakeLive={() => void makeLive(version)}
                 />
               ))}
@@ -236,6 +257,14 @@ export function DocumentVersions({ documentId, filename, shownNumber }: Document
               className="justify-self-start"
               content={`Show all ${versions.length} versions`}
               onClick={() => setShowingAll(true)}
+            />
+          )}
+          {labelling && (
+            <VersionLabelDialog
+              number={labelling.number}
+              label={labelling.label ?? ''}
+              onSave={(label) => labelVersion({ variables: { id: labelling.id, label } })}
+              onClose={() => setLabelling(null)}
             />
           )}
         </div>

@@ -1,4 +1,4 @@
-import { DocumentVersionCreator, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { DocumentVersionCreator, documents, documentVersions } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { resolveSelection } from '@vantreeseba/drizzle-graphql';
 import { and, eq } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
@@ -13,18 +13,21 @@ import { deleteDocument } from './delete.ts';
 import { dismissDocumentMove, moveDocument } from './move.ts';
 import { rekeyDocument } from './rekey.ts';
 import { setLiveVersion } from './rollback.ts';
-import { ownDocument, VERSION_NOT_FOUND } from './rows.ts';
+import { ownDocument, ownVersion, VERSION_NOT_FOUND } from './rows.ts';
 import { scanBucket } from './scan.ts';
 import { DOCUMENTS_SDL } from './sdl.ts';
-import { asVersion, findVersion } from './versions.ts';
+import { asVersion, findVersion, versionLabelSchema } from './versions.ts';
 
 // The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting
-// (delete.ts), re-keying to revoke its share links (rekey.ts), and going back to an earlier version (rollback.ts).
+// (delete.ts), re-keying to revoke its share links (rekey.ts), going back to an earlier version (rollback.ts), and
+// labelling one.
 // Reads are the generated `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through
 // the content routes (upload.ts, download.ts), never through GraphQL.
 
 /** The table's key in the Drizzle schema, which `resolveSelection` names it by. */
 const DOCUMENTS_TABLE = 'documents';
+/** The versions table's key in the Drizzle schema. */
+const VERSIONS_TABLE = 'documentVersions';
 
 /** What `createDocumentUpload` resolves to, before `DocumentUpload.document` reads the row. */
 interface DocumentUploadResult {
@@ -134,6 +137,28 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     context: Context,
     info: GraphQLResolveInfo,
   ) => selectDocument(context, info, (await setLiveVersion(context, args.id)).id);
+
+  mutations.labelVersion.resolve = async (
+    _parent: unknown,
+    args: { id: string; label?: string | null },
+    context: Context,
+    info: GraphQLResolveInfo,
+  ) => {
+    const label = parseOrThrow(versionLabelSchema, args.label);
+    const { version } = await ownVersion(context, args.id);
+    await context.db
+      .update(documentVersions)
+      .set({ label })
+      .where(and(eq(documentVersions.id, version.id), eq(documentVersions.userId, version.userId)));
+    return resolveSelection(info, {
+      db: context.db,
+      table: VERSIONS_TABLE,
+      context,
+      typeNameMapper: typeNames,
+      where: { id: { eq: version.id } },
+      single: true,
+    });
+  };
 
   mutations.moveDocument.resolve = async (
     _parent: unknown,

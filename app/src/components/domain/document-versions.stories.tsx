@@ -145,6 +145,28 @@ export const Downloads: Story = {
   },
 };
 
+const labelling = served(UPDATED_DOCUMENT);
+/** Label opens on the version's own label, and the row shows the new one once it is saved. */
+export const Labels: Story = {
+  ...labelling.story,
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Label Version 2' }));
+    const page = within(canvasElement.ownerDocument.body);
+    const dialog = within(await page.findByRole('dialog', { name: 'Label version 2' }));
+    const field = dialog.getByLabelText('Label');
+    await expect(field).toHaveValue('Added the folder change');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Folders');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+    await expect(await canvas.findByText('Version 2 · Folders')).toBeInTheDocument();
+    await waitFor(() => expect(page.queryByRole('dialog')).not.toBeInTheDocument());
+    await expect(labelling.server.calls.labelVersion).toEqual([
+      { id: UPDATED_DOCUMENT.versions?.[1]?.id, label: 'Folders' },
+    ]);
+  },
+};
+
 /** A long history lists the newest, and the rest on request. */
 export const Many: Story = {
   ...served(

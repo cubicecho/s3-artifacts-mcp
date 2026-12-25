@@ -87,6 +87,12 @@ export const DOCUMENTS_SDL = parse(`
     """
     setLiveVersion(id: UUID!): Document!
     """
+    Changes what the caller calls one of their documents' versions, and answers the version. The label is trimmed; an
+    empty one, or none, takes the label away. BAD_USER_INPUT for one that is too long; NOT_FOUND for a version that is
+    missing or someone else's.
+    """
+    labelVersion(id: UUID!, label: String): DocumentVersion!
+    """
     Revokes every share link of a document by moving its object: the file is copied to a new key at the bucket's
     top level, the document is pointed at it, and the old object is deleted, so every URL signed for the old key
     answers 404 from the bucket. A scanned file leaves the key the owner put it at for one the app makes. NOT_FOUND
