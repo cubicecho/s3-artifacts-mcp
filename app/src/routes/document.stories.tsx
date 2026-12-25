@@ -203,6 +203,19 @@ export const NoSuchVersion: Story = {
   },
 };
 
+/** The versions can't be read: the preview says so, and never shows the live version as the one asked for. */
+export const VersionsFailWhileShowingAnEarlierVersion: Story = {
+  parameters: at(documentVersionPath(UPDATED_NOTES.id, 1), [UPDATED_NOTES], {
+    failVersions: 'The database is not answering',
+  }).parameters,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Could not load version 1')).toBeInTheDocument();
+    // One in the preview and one in the versions list.
+    await expect(canvas.getAllByRole('button', { name: 'Try again' })).toHaveLength(2);
+    await expect(canvas.queryByRole('heading', { name: 'Release 1.4' })).not.toBeInTheDocument();
+  },
+};
+
 const rekeyingShown = at(documentVersionPath(UPDATED_NOTES.id, 1), [UPDATED_NOTES]);
 /** Revoking every link moves the version shown too, so its preview asks for a URL signed for its new key. */
 export const RevokesWhileShowingAnEarlierVersion: Story = {
