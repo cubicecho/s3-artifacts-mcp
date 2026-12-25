@@ -1,7 +1,7 @@
 import { resolveSelection } from '@vantreeseba/drizzle-graphql';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
 import type { Context } from '../core/context.ts';
-import { ARTIFACT_DEFAULTS, SHARE_LINK_DEFAULTS, UPLOAD_DEFAULTS } from '../core/defaults.ts';
+import { ARTIFACT_DEFAULTS, SHARE_LINK_DEFAULTS, UPLOAD_DEFAULTS, VERSION_DEFAULTS } from '../core/defaults.ts';
 import { requireAuth } from '../core/errors.ts';
 import { parseOrThrow } from '../core/validation.ts';
 import { typeNames } from '../graphql/naming.ts';
@@ -46,6 +46,7 @@ export function applyAppSettingsExtension(schema: GraphQLSchema): GraphQLSchema 
       minLinkExpiryHours: SHARE_LINK_DEFAULTS.minExpiryHours,
       maxLinkExpiryHours: SHARE_LINK_DEFAULTS.maxExpiryHours,
       maxArtifactCdnHosts: ARTIFACT_DEFAULTS.maxCdnHosts,
+      maxKeepVersions: VERSION_DEFAULTS.maxKeepVersions,
     };
   };
 

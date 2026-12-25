@@ -286,6 +286,17 @@ describe('document resolvers', () => {
         expect(await db.select().from(documentVersions)).toEqual([]);
       });
 
+      it('deletes a version still being pruned along with the rest', async () => {
+        await db
+          .update(documentVersions)
+          .set({ prunedAt: new Date() })
+          .where(eq(documentVersions.objectKey, document.objectKey));
+
+        await client().expectOk(DELETE, { id: document.id });
+        expect([...backend.bucket('artifacts').objects.keys()]).toEqual([]);
+        expect(await db.select().from(documentVersions)).toEqual([]);
+      });
+
       it('still serves the live version when the bucket refuses part way, and finishes when tried again', async () => {
         const bucket = backend.bucket('artifacts');
         const remove = bucket.delete;

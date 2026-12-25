@@ -21,6 +21,8 @@ export interface AppSettingsSettings {
   defaultLinkPermission: 'view' | 'download';
   /** The CDNs an artifact page may load scripts and styles from, and connect to: bare hosts, each with an optional port. */
   artifactCdnHosts: readonly string[];
+  /** How many of each document's versions are kept, the live one among them. 0 keeps every version. */
+  keepVersions: number;
 }
 
 /** The shipped values of `AppSettingsSettings`: the columns' defaults. */
@@ -29,4 +31,5 @@ export const APP_SETTINGS_DEFAULTS: Readonly<AppSettingsSettings> = Object.freez
   defaultLinkExpiryHours: 24,
   defaultLinkPermission: 'download',
   artifactCdnHosts: Object.freeze(['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com']),
+  keepVersions: 0,
 });

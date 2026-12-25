@@ -1,19 +1,25 @@
 import type { DB } from '@cubicecho/s3-artifacts-mcp-db';
-import { type AppSettings, appSettings, ShareLinkPermission } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import {
+  type AppSettings,
+  appSettings,
+  KEEP_EVERY_VERSION,
+  ShareLinkPermission,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { ARTIFACT_DEFAULTS, UPLOAD_DEFAULTS } from '../core/defaults.ts';
+import { ARTIFACT_DEFAULTS, UPLOAD_DEFAULTS, VERSION_DEFAULTS } from '../core/defaults.ts';
 import { BYTES_PER_GIBIBYTE, BYTES_PER_KIBIBYTE, BYTES_PER_MEBIBYTE } from '../core/wire.ts';
 import { expiryHoursSchema } from '../share-links/expiry.ts';
 import { isCdnHost } from './cdn-hosts.ts';
 
-// The owner's settings row: the upload limit, what a new share link gets when its maker names nothing, and the CDNs
-// artifact pages may use. Every account gets one when it is made (better-auth's `user.create.after`), and a reader
+// The owner's settings row: the upload limit, what a new share link gets when its maker names nothing, the CDNs
+// artifact pages may use, and how many versions of a document are kept. Every account gets one when it is made (better-auth's `user.create.after`), and a reader
 // that finds none makes it, so no path depends on the hook having run. Each value is bounded by a group in
 // core/defaults.ts.
 
 const { minUploadBytes, maxUploadBytes } = UPLOAD_DEFAULTS;
 const { maxCdnHosts } = ARTIFACT_DEFAULTS;
+const { maxKeepVersions } = VERSION_DEFAULTS;
 
 /**
  * A byte count as a limit is written: whole gibibytes as GiB, then MiB, and KiB below one MiB.
@@ -46,6 +52,13 @@ const cdnHostsSchema = z
   .transform((hosts) => [...new Set(hosts)])
   .refine((hosts) => hosts.length <= maxCdnHosts, `List at most ${maxCdnHosts} CDN hosts.`);
 
+/** How many versions of a document are kept. */
+const keepVersionsSchema = z
+  .number()
+  .int('Keep a whole number of versions.')
+  .min(KEEP_EVERY_VERSION, `Keep at least 1 version, or ${KEEP_EVERY_VERSION} for every version.`)
+  .max(maxKeepVersions, `Keep at most ${maxKeepVersions} versions, or ${KEEP_EVERY_VERSION} for every version.`);
+
 /** What `updateAppSettings` may change. A key left out keeps its value. */
 export const appSettingsUpdateSchema = z.object({
   maxUploadBytes: z
@@ -57,6 +70,7 @@ export const appSettingsUpdateSchema = z.object({
   defaultLinkExpiryHours: expiryHoursSchema.optional(),
   defaultLinkPermission: z.enum([ShareLinkPermission.View, ShareLinkPermission.Download]).optional(),
   artifactCdnHosts: cdnHostsSchema.optional(),
+  keepVersions: keepVersionsSchema.optional(),
 });
 
 /** What `updateAppSettings` saves, after the checks. */

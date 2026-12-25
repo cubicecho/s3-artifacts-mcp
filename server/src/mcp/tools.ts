@@ -452,7 +452,7 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     'update_document',
     {
       title: 'Update a text document',
-      description: `Changes a text document in this bucket in place: the new text becomes its live version, and its id and permanent URL stay the same. Pass \`edits\` to change parts of it, or \`text\` to replace all of it, up to ${describeBytes(inlineUploadBytes)} of UTF-8. \`baseVersion\` is the \`liveVersion\` you read it at. If another version has gone live since, nothing is changed and the answer has code ${ErrorCode.Conflict} and the live text: merge your change into it and call again with its \`liveVersion\`. A share link made earlier keeps opening the version it was made for.`,
+      description: `Changes a text document in this bucket in place: the new text becomes its live version, and its id and permanent URL stay the same. Pass \`edits\` to change parts of it, or \`text\` to replace all of it, up to ${describeBytes(inlineUploadBytes)} of UTF-8. \`baseVersion\` is the \`liveVersion\` you read it at. If another version has gone live since, nothing is changed and the answer has code ${ErrorCode.Conflict} and the live text: merge your change into it and call again with its \`liveVersion\`. A share link made earlier keeps opening the version it was made for, while the owner keeps that version.`,
       inputSchema: z.object({
         id: z.string().describe('The document id, from list_documents'),
         baseVersion: z.number().int().positive().describe('The `liveVersion` your change was made from'),

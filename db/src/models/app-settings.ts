@@ -4,6 +4,9 @@ import { APP_SETTINGS_DEFAULTS } from '../defaults.ts';
 import { shareLinkPermission } from './share-links.ts';
 import { users } from './users.ts';
 
+/** The `keep_versions` that keeps every version of a document. */
+export const KEEP_EVERY_VERSION = 0;
+
 /**
  * The values the owner may change in Settings → General: one row per user (the unique `user_id`), made when the
  * account is (server/src/app-settings/app-settings.ts). With one owner that is the instance's single row, but it is
@@ -30,6 +33,7 @@ export const appSettings = pgTable(
       .array()
       .notNull()
       .default([...APP_SETTINGS_DEFAULTS.artifactCdnHosts]),
+    keepVersions: integer('keep_versions').notNull().default(APP_SETTINGS_DEFAULTS.keepVersions),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow()

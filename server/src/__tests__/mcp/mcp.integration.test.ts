@@ -5,11 +5,13 @@ import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { bothEras, type Client } from '@cubicecho/server-kit/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SecretPurpose } from '../../core/secrets.ts';
-import { HttpStatus } from '../../core/wire.ts';
+import { HttpStatus, MS_PER_HOUR } from '../../core/wire.ts';
 import { createDocumentMover } from '../../documents/mover.ts';
+import { pruneVersions } from '../../documents/prune.ts';
+import { listVersions } from '../../documents/versions.ts';
 import { createApp } from '../../http/app.ts';
 import { mcpPath } from '../../mcp/endpoint.ts';
-import { createStorageRegistry } from '../../storage/registry.ts';
+import { createStorageRegistry, type StorageRegistry } from '../../storage/registry.ts';
 import { createS3Storage } from '../../storage/s3.ts';
 import {
   closeTestDb,
@@ -61,6 +63,7 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
     let db: TestDb;
     let server: Server;
     let client: Client;
+    let registry: StorageRegistry;
     let origin: string;
     let owner: string;
     let owners: () => ReturnType<typeof createClient>;
@@ -95,7 +98,7 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
       const auth = createTestAuth(db).auth;
       const secrets = createTestSecrets();
       owner = await createUser(db, 'owner@example.com');
-      const registry = createStorageRegistry({ db, secrets });
+      registry = createStorageRegistry({ db, secrets });
       await insertBucket(db, secrets, owner, {
         slug,
         endpoint: connection.endpoint,
@@ -191,6 +194,27 @@ describe.skipIf(isConfigured === false).each(await bothEras())(
       expect(JSON.parse(answer.text)).toMatchObject({ code: 'CONFLICT', document: { liveVersion: baseVersion + 1 } });
       expect(live.text).toBe(text);
       expect(await (await fetch(page)).text()).toBe(text);
+    });
+
+    it('deletes the files of the versions past the owner’s limit, and with the document every other', async () => {
+      const uploaded = await ok('upload_document', { filename: 'Log.md', contentType: 'text/markdown', text: 'one' });
+      const { id } = uploaded.document;
+      await ok('update_document', { id, text: 'two', baseVersion: 1 });
+      await ok('update_document', { id, text: 'three', baseVersion: 2 });
+      await rememberKeys();
+      const [first, second, third] = await listVersions(db, id);
+      const sizeAt = async (key: string) => (await storage.head(key))?.size ?? null;
+      await owners().expectOk('mutation { updateAppSettings(input: { keepVersions: 2 }) { keepVersions } }');
+
+      const later = new Date(Date.now() + 2 * MS_PER_HOUR);
+      expect(await pruneVersions({ db, storage: registry }, {}, later)).toBe(1);
+      expect(await sizeAt(first.objectKey)).toBeNull();
+      expect(await sizeAt(second.objectKey)).toBe('two'.length);
+      expect(await sizeAt(third.objectKey)).toBe('three'.length);
+
+      await owners().expectOk('mutation ($id: UUID!) { deleteDocument(id: $id) }', { id });
+      expect(await sizeAt(second.objectKey)).toBeNull();
+      expect(await sizeAt(third.objectKey)).toBeNull();
     });
 
     describe('a binary file through create_upload', () => {

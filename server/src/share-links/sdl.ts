@@ -14,7 +14,7 @@ export const SHARE_LINKS_SDL = parse(`
     active
     "Past its expiry: the bucket refuses it."
     expired
-    "The document was re-keyed (\`rekeyDocument\`) since, so the key it was signed for holds nothing."
+    "The document was re-keyed or moved, or the version it opens was deleted, so the key it was signed for holds nothing."
     revoked
   }
 

@@ -1,8 +1,15 @@
-import { DocumentStatus, documents, documentVersions, type NewDocument } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  appSettings,
+  DocumentStatus,
+  documents,
+  documentVersions,
+  type NewDocument,
+} from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UPLOAD_DEFAULTS } from '../../core/defaults.ts';
 import { MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';
-import { sweepPendingUploads } from '../../documents/sweep.ts';
+import { startSweeper, sweepPendingUploads } from '../../documents/sweep.ts';
 import {
   closeTestDb,
   createTestDb,
@@ -11,13 +18,14 @@ import {
   createUser,
   insertBucket,
   insertDocument,
+  insertLiveVersion,
   resetTestDb,
   type TestDb,
   type TestStorageDeps,
 } from '../helpers.ts';
 
 const NOW = new Date('2026-11-19T12:00:00Z');
-const { pendingTtlMinutes } = UPLOAD_DEFAULTS;
+const { pendingTtlMinutes, sweepIntervalMinutes } = UPLOAD_DEFAULTS;
 
 /**
  * A time some minutes before `NOW`.
@@ -29,7 +37,7 @@ function minutesAgo(minutes: number): Date {
   return new Date(NOW.getTime() - minutes * SECONDS_PER_MINUTE * MS_PER_SECOND);
 }
 
-describe('sweepPendingUploads', () => {
+describe('the sweeper', () => {
   let db: TestDb;
   let deps: TestStorageDeps;
   let owner: string;
@@ -40,6 +48,11 @@ describe('sweepPendingUploads', () => {
   });
 
   afterAll(() => closeTestDb(db));
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   beforeEach(async () => {
     await resetTestDb(db);
@@ -99,5 +112,29 @@ describe('sweepPendingUploads', () => {
     await documentFrom(pendingTtlMinutes + 1, { bucketId: rotated });
     expect(await sweepPendingUploads({ db, storage: deps.storage }, {}, NOW)).toBe(1);
     expect(await remainingIds()).toEqual([]);
+  });
+
+  it.each([
+    ['drops uploads and prunes versions on its timer', false, [0, 1]],
+    ['prunes versions even when the unfinished uploads cannot be read', true, [1, 1]],
+  ])('%s', async (_case, isFirstJobBroken, [pendingLeft, versionsLeft]) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const pending = await documentFrom(0, { updatedAt: new Date(0) });
+    const document = await documentFrom(0, { status: DocumentStatus.Ready, createdAt: new Date(0) });
+    await insertLiveVersion(db, document);
+    await db.update(appSettings).set({ keepVersions: 1 });
+    if (isFirstJobBroken) {
+      vi.spyOn(db, 'select').mockImplementationOnce(() => {
+        throw new Error('the database went away');
+      });
+    }
+    const versionsOf = async (id: string) =>
+      (await db.select().from(documentVersions).where(eq(documentVersions.documentId, id))).length;
+
+    const sweeper = startSweeper({ db, storage: deps.storage });
+    vi.advanceTimersByTime(sweepIntervalMinutes * SECONDS_PER_MINUTE * MS_PER_SECOND);
+    await expect.poll(() => versionsOf(document.id)).toBe(versionsLeft);
+    expect(await versionsOf(pending.id)).toBe(pendingLeft);
+    sweeper.stop();
   });
 });

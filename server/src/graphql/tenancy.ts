@@ -1,5 +1,5 @@
 import type { BuildSchemaConfig } from '@vantreeseba/drizzle-graphql';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { requireAuth } from '../core/errors.ts';
 
 // Multi-tenancy, expressed as drizzle-graphql configuration rather than as
@@ -42,7 +42,9 @@ export const scope: NonNullable<BuildSchemaConfig['scope']> = {
   buckets: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   documents: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   documentMoves: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
-  documentVersions: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
+  // A version being pruned may have nothing at its key, so it is not shown.
+  documentVersions: (context, table) =>
+    and(eq((table as AnyTable).userId, requireAuth(context)), isNull((table as AnyTable).prunedAt)),
   shareLinks: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   tags: (context, table) => eq((table as AnyTable).userId, requireAuth(context)),
   // A link carries its owner's id, so `Document.tags` and a tag filter pass only through the caller's own links.

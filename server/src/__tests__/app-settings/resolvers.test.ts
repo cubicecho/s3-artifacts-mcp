@@ -3,7 +3,7 @@ import { appSettings, users } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { describeBytes } from '../../app-settings/app-settings.ts';
-import { ARTIFACT_DEFAULTS, SHARE_LINK_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
+import { ARTIFACT_DEFAULTS, SHARE_LINK_DEFAULTS, UPLOAD_DEFAULTS, VERSION_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import {
   closeTestDb,
@@ -17,11 +17,11 @@ import {
 
 // Settings → General: the row every account has, what may be saved in it, and the bounds the app is told.
 
-const FIELDS = 'userId maxUploadBytes defaultLinkExpiryHours defaultLinkPermission artifactCdnHosts';
+const FIELDS = 'userId maxUploadBytes defaultLinkExpiryHours defaultLinkPermission artifactCdnHosts keepVersions';
 const READ = `{ appSettings { ${FIELDS} } }`;
 const UPDATE = `mutation ($input: AppSettingsInput!) { updateAppSettings(input: $input) { ${FIELDS} } }`;
 const LIMITS =
-  '{ appSettingsLimits { minUploadBytes maxUploadBytes minLinkExpiryHours maxLinkExpiryHours maxArtifactCdnHosts } }';
+  '{ appSettingsLimits { minUploadBytes maxUploadBytes minLinkExpiryHours maxLinkExpiryHours maxArtifactCdnHosts maxKeepVersions } }';
 /** As many CDN hosts as the owner may list. */
 const FULL_CDN_LIST = Array.from({ length: ARTIFACT_DEFAULTS.maxCdnHosts }, (_, index) => `cdn${index}.example.com`);
 
@@ -87,6 +87,7 @@ describe('app settings', () => {
       defaultLinkExpiryHours: APP_SETTINGS_DEFAULTS.defaultLinkExpiryHours,
       defaultLinkPermission: 'view',
       artifactCdnHosts: APP_SETTINGS_DEFAULTS.artifactCdnHosts,
+      keepVersions: APP_SETTINGS_DEFAULTS.keepVersions,
     });
     const { updateAppSettings: again } = await client().expectOk(UPDATE, {
       input: { defaultLinkExpiryHours: SHARE_LINK_DEFAULTS.maxExpiryHours, maxUploadBytes: null },
@@ -102,6 +103,7 @@ describe('app settings', () => {
       maxUploadBytes: UPLOAD_DEFAULTS.maxUploadBytes,
       defaultLinkExpiryHours: SHARE_LINK_DEFAULTS.minExpiryHours,
       artifactCdnHosts: FULL_CDN_LIST,
+      keepVersions: VERSION_DEFAULTS.maxKeepVersions,
     };
     expect((await client().expectOk(UPDATE, { input })).updateAppSettings).toMatchObject(input);
   });
@@ -112,6 +114,15 @@ describe('app settings', () => {
   ])('saves the CDN list %s', async (_case, sent, artifactCdnHosts) => {
     const { updateAppSettings } = await client().expectOk(UPDATE, { input: { artifactCdnHosts: sent } });
     expect(updateAppSettings.artifactCdnHosts).toEqual(artifactCdnHosts);
+  });
+
+  it('goes back to keeping every version with a 0, and leaves the limit alone with a null', async () => {
+    await client().expectOk(UPDATE, { input: { keepVersions: 3 } });
+    const { updateAppSettings: unchanged } = await client().expectOk(UPDATE, { input: { keepVersions: null } });
+    expect(unchanged.keepVersions).toBe(3);
+
+    const { updateAppSettings: cleared } = await client().expectOk(UPDATE, { input: { keepVersions: 0 } });
+    expect(cleared.keepVersions).toBe(0);
   });
 
   it('makes the row when an account has none', async () => {
@@ -127,6 +138,8 @@ describe('app settings', () => {
     ['a default expiry of no time', { defaultLinkExpiryHours: 0 }, /at least 1 hour/],
     ['a default expiry over 7 days', { defaultLinkExpiryHours: SHARE_LINK_DEFAULTS.maxExpiryHours + 1 }, /7 days/],
     ['too many CDN hosts', { artifactCdnHosts: [...FULL_CDN_LIST, 'one-more.example.com'] }, /at most 20 CDN hosts/],
+    ['fewer than no versions', { keepVersions: -1 }, /at least 1 version/],
+    ['too many versions', { keepVersions: VERSION_DEFAULTS.maxKeepVersions + 1 }, /at most 1000 versions/],
     ...NOT_CDN_HOSTS.map((host): [string, Record<string, unknown>, RegExp] => [
       `${JSON.stringify(host)} as a CDN host`,
       { artifactCdnHosts: ['cdn.example.com', host] },
@@ -146,6 +159,7 @@ describe('app settings', () => {
       minLinkExpiryHours: SHARE_LINK_DEFAULTS.minExpiryHours,
       maxLinkExpiryHours: SHARE_LINK_DEFAULTS.maxExpiryHours,
       maxArtifactCdnHosts: ARTIFACT_DEFAULTS.maxCdnHosts,
+      maxKeepVersions: VERSION_DEFAULTS.maxKeepVersions,
     });
   });
 

@@ -136,7 +136,7 @@ export interface UploadSettings {
   concurrency: number;
   /** How long a `pending_upload` row may wait for its bytes before the sweeper drops it. */
   pendingTtlMinutes: number;
-  /** How often the sweeper looks for such rows. */
+  /** How often the sweeper looks for such rows, and for versions to prune. */
   sweepIntervalMinutes: number;
   /** The size of each part of a multipart upload, in bytes. S3's minimum is 5 MiB. */
   partSizeBytes: number;
@@ -227,6 +227,23 @@ export const DOCUMENT_DEFAULTS: Readonly<DocumentSettings> = Object.freeze({
   keyFilenameMaxLength: 120,
   contentTypeMaxLength: 255,
   versionLabelMaxLength: 100,
+});
+
+/** Keeping only a document's newest versions, as the owner's `app_settings.keep_versions` says. */
+export interface VersionSettings {
+  /** The most versions per document the owner may ask to keep, short of all of them. */
+  maxKeepVersions: number;
+  /**
+   * How old a version is before the sweeper counts or deletes it, unless it is live. A younger one may be an update
+   * whose bytes are still arriving.
+   */
+  pruneMinAgeMinutes: number;
+}
+
+/** The shipped values of `VersionSettings`. */
+export const VERSION_DEFAULTS: Readonly<VersionSettings> = Object.freeze({
+  maxKeepVersions: 1000,
+  pruneMinAgeMinutes: 60,
 });
 
 /** Scanning a bucket for files already in it (`scanBucket`). */

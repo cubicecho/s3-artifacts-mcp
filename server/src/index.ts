@@ -23,7 +23,7 @@ import {
 import { RATE_LIMIT_DEFAULTS } from './core/defaults.ts';
 import { createSecretBox } from './core/secrets.ts';
 import { createDocumentMover, startMoveRecovery } from './documents/mover.ts';
-import { startUploadSweeper } from './documents/sweep.ts';
+import { startSweeper } from './documents/sweep.ts';
 import { createApp } from './http/app.ts';
 import { stopOnSignals } from './http/shutdown.ts';
 import { createMcpDoor } from './mcp/endpoint.ts';
@@ -99,8 +99,8 @@ const server = app.listen(PORT, LISTEN_HOST, () => {
     );
   }
 });
-// Unfinished uploads, swept on a timer that stops before the drain.
-const sweeper = startUploadSweeper({ db, storage });
+// Unfinished uploads and versions past the owner's limit, swept on a timer that stops before the drain.
+const sweeper = startSweeper({ db, storage });
 // Moves a restart left part way, finished or undone now and looked for again on a timer.
 const recovery = startMoveRecovery(mover);
 stopOnSignals(server, {

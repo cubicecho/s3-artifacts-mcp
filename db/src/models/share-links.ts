@@ -33,8 +33,8 @@ export const shareLinkCreator = pgEnum('share_link_creator', [ShareLinkCreator.O
 
 /**
  * A presigned GET for a document, signed on its bucket's public endpoint (D5). The bucket checks the signature,
- * not this row, so deleting the row does not stop the URL: it works until `expires_at`, or until the document is
- * re-keyed, which moves the object away from the `object_key` it was signed for. `url_enc` is the URL sealed by
+ * not this row, so deleting the row does not stop the URL: it works until `expires_at`, or until nothing is
+ * at the `object_key` it was signed for: a re-key or a move takes the object away, and pruning its version deletes it. `url_enc` is the URL sealed by
  * server/src/core/secrets.ts, since anyone holding it can read the file, and is kept out of the GraphQL schema.
  */
 export const shareLinks = pgTable(

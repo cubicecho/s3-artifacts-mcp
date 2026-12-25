@@ -44,6 +44,8 @@ export const documentVersions = pgTable(
     label: text('label'),
     createdBy: documentVersionCreator('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    // Set once the sweeper has chosen the version to go. Its object may still be in the bucket until the row is deleted.
+    prunedAt: timestamp('pruned_at', { withTimezone: true }),
   },
   (table) => [
     index('idx_document_versions_user_id').on(table.userId),

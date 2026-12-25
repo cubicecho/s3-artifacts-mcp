@@ -214,6 +214,9 @@ export function claimVersion(db: DB, base: Document, contents: VersionContents):
  * @param base - The document as it was read before the version was claimed.
  * @param versionId - The version.
  * @returns The document serving it, or null when it was deleted, moved or given another live version since.
+ *
+ * @remarks
+ * Also null, with nothing changed, when the version itself is being pruned or is gone.
  */
 export function makeVersionLive(db: DB, base: Document, versionId: string): Promise<Document | null> {
   return db.transaction(async (tx) => {
@@ -223,6 +226,10 @@ export function makeVersionLive(db: DB, base: Document, versionId: string): Prom
     }
     // Read again under the lock: a re-key may have given the version another key.
     const [version] = await tx.select().from(documentVersions).where(eq(documentVersions.id, versionId));
+    const isGoing = version === undefined || version.prunedAt !== null;
+    if (isGoing) {
+      return null;
+    }
     const { objectKey, size, sha256, contentType } = version;
     const [live] = await tx
       .update(documents)
