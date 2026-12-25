@@ -326,8 +326,8 @@ makes it writable to let the agent upload, update text documents, tag and share.
 
 #### Tool
 
-One thing an agent can ask the endpoint to do: list, read, upload, complete an upload,
-update, share or tag. Owner: `server/src/mcp/tools.ts::READ_TOOLS`,
+One thing an agent can ask the endpoint to do: list, read (any version of a
+document), upload, complete an upload, update, share or tag. Owner: `server/src/mcp/tools.ts::READ_TOOLS`,
 `server/src/mcp/tools.ts::WRITE_TOOLS`.
 
 #### Upload URL

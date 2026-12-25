@@ -2,6 +2,7 @@ import { buffer } from 'node:stream/consumers';
 import {
   type Bucket,
   type Document,
+  type DocumentVersion,
   ShareLinkCreator,
   ShareLinkPermission,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
@@ -12,6 +13,7 @@ import type { Context } from '../core/context.ts';
 import { DOCUMENT_DEFAULTS, MCP_DEFAULTS, SHARE_LINK_DEFAULTS, TAG_DEFAULTS } from '../core/defaults.ts';
 import { ErrorCode, errorMessage } from '../core/errors.ts';
 import { bucketStorageFor } from '../documents/bucket-storage.ts';
+import { asVersion, versionNumberSchema } from '../documents/versions.ts';
 import { type CreatedShareLink, createShareLink } from '../share-links/create.ts';
 import { expiryHoursSchema } from '../share-links/expiry.ts';
 import { parseTagNames } from '../tags/names.ts';
@@ -19,9 +21,11 @@ import { tagByName } from '../tags/tagging.ts';
 import {
   bucketDocumentTags,
   bucketTagCounts,
+  bucketVersion,
   bucketVersionNumbers,
   currentBucket,
   listBucketDocuments,
+  listBucketVersions,
   readyBucketDocument,
   requireWritable,
   TagMatch,
@@ -38,7 +42,7 @@ import { completeUpload, FILE_PLACEHOLDER, startUpload, uploadText } from './upl
 /** The name the MCP server gives for itself. */
 export const MCP_SERVER_NAME = 's3-artifacts-mcp';
 /** The tools every endpoint offers. */
-export const READ_TOOLS = ['list_documents', 'get_document', 'list_tags'] as const;
+export const READ_TOOLS = ['list_documents', 'get_document', 'list_versions', 'list_tags'] as const;
 /** The tools a writable bucket's endpoint offers as well. */
 export const WRITE_TOOLS = [
   'upload_document',
@@ -63,6 +67,10 @@ const { nameMaxLength, maxTagsPerCall } = TAG_DEFAULTS;
 const LINK_NATURE = 'The link opens straight from the bucket with no sign-in, and cannot be revoked before it expires.';
 /** What every write tool that makes a link says: how the agent hands the result on. */
 const HAND_OVER = `Give the user \`shareLink.url\` and say when it stops working (\`shareLink.expiresAt\`). ${LINK_NATURE}`;
+
+/** What `get_document` says beside a version that isn't the live one. */
+const NOT_LIVE_NOTE =
+  'This is not the live version. Before an update, read the document without `version` and start from that.';
 
 /** What the tools are handed: the call's context, as the key's owner, and the endpoint's bucket. */
 export interface McpDeps {
@@ -137,6 +145,17 @@ function documentView(
 }
 
 /**
+ * A version of a document as a tool shows it.
+ *
+ * @param version - The row.
+ * @returns Its number, label, who added it and when, and its type, size and hash.
+ */
+function versionView(version: DocumentVersion): Record<string, unknown> {
+  const { number, label, createdBy, createdAt, contentType, size, sha256 } = version;
+  return { number, label, createdBy, createdAt: createdAt.toISOString(), contentType, size, sha256 };
+}
+
+/**
  * A new share link as a tool shows it.
  *
  * @param link - The row and the URL.
@@ -175,7 +194,7 @@ async function run(body: () => Promise<ToolAnswer>): Promise<CallToolResult> {
 export function instructionsFor(bucket: Bucket): string {
   const reach = `Files in the owner's bucket "${bucket.name}". Only this bucket is reachable here.`;
   if (bucket.mcpWritable === false) {
-    return `${reach} It is shared read-only: list_documents, get_document and list_tags read it.`;
+    return `${reach} It is shared read-only: list_documents, get_document, list_versions and list_tags read it.`;
   }
   return (
     `${reach} To hand the user a file you made, store it here and give them a share link. ` +
@@ -287,27 +306,69 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     'get_document',
     {
       title: 'Read a document',
-      description: `One document's details, then its content: text up to ${describeBytes(inlineTextBytes)} as text, an image or PDF up to ${describeBytes(inlineBinaryBytes)} as an embedded resource. Anything larger or of another type comes back as its details and a note.`,
-      inputSchema: z.object({ id: z.string().describe('The document id, from list_documents') }),
+      description: `One document's details, then its content: text up to ${describeBytes(inlineTextBytes)} as text, an image or PDF up to ${describeBytes(inlineBinaryBytes)} as an embedded resource. Anything larger or of another type comes back as its details and a note. It reads the live version unless \`version\` names another; list_versions names them.`,
+      inputSchema: z.object({
+        id: z.string().describe('The document id, from list_documents'),
+        version: versionNumberSchema
+          .optional()
+          .describe("A version's number, from list_versions, to read that one. Leave it out before an update"),
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ id }) =>
+    ({ id, version: number }) =>
       run(async () => {
         const now = await reread();
-        const document = await readyBucketDocument(ctx.db, now, id);
-        const details = await view(now, document);
+        const live = await readyBucketDocument(ctx.db, now, id);
+        const version = number === undefined ? null : await bucketVersion(ctx.db, now, live.id, number);
+        const isLive = version === null || version.id === live.liveVersionId;
+        const document = isLive ? live : asVersion(live, version);
+        const shown = await view(now, document);
+        // `version` in place of `liveVersion`, which beside an older text would pass for an update's `baseVersion`.
+        const details = isLive ? shown : { ...shown, liveVersion: undefined, version: version.number };
+        const notes = isLive ? [] : [NOT_LIVE_NOTE];
+        const answer = (more?: ContentBlock[]): ToolAnswer => {
+          const note = notes.length === 0 ? {} : { note: notes.join(' ') };
+          return { data: { document: details, ...note }, more };
+        };
         const isText = isTextLike(document.contentType) && document.size <= inlineTextBytes;
         const isBinary = isInlineBinary(document.contentType) && document.size <= inlineBinaryBytes;
-        if (isText === false && isBinary === false) {
-          return { data: { document: details, note: tooLargeNote(document) } };
+        if (!isText && !isBinary) {
+          notes.push(tooLargeNote(document));
+          return answer();
         }
         const bytes = await readBytes(now, document);
         if (isText) {
-          return { data: { document: details }, more: [{ type: 'text', text: bytes.toString('utf8') }] };
+          return answer([{ type: 'text', text: bytes.toString('utf8') }]);
         }
-        const uri = `${RESOURCE_SCHEME}//${now.slug}/${document.id}`;
+        const query = isLive ? '' : `?version=${version.number}`;
+        const uri = `${RESOURCE_SCHEME}//${now.slug}/${document.id}${query}`;
         const resource = { uri, mimeType: document.contentType, blob: bytes.toString('base64') };
-        return { data: { document: details }, more: [{ type: 'resource', resource }] };
+        return answer([{ type: 'resource', resource }]);
+      }),
+  );
+
+  server.registerTool(
+    'list_versions',
+    {
+      title: "List a document's versions",
+      description: `The versions of a document in this bucket, newest first, ${pageSize} at most a call: each one's number, label, who added it (\`owner\` or \`mcp\`), when, type and size. \`liveVersion\` is the number of the one it serves, which is not always the newest: the owner can go back to an earlier one. Read one with get_document and its \`version\`. When there are more, \`nextCursor\` is set: pass it as \`cursor\` for the next page.`,
+      inputSchema: z.object({
+        id: z.string().describe('The document id, from list_documents'),
+        limit: z.number().int().min(1).max(pageSize).default(pageSize),
+        cursor: versionNumberSchema.optional().describe('`nextCursor` from the page before'),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ id, ...page }) =>
+      run(async () => {
+        const now = await reread();
+        const document = await readyBucketDocument(ctx.db, now, id);
+        const [numbers, { versions, nextCursor }] = await Promise.all([
+          bucketVersionNumbers(ctx.db, now, [document]),
+          listBucketVersions(ctx.db, now, document.id, page),
+        ]);
+        const liveVersion = numbers.get(document.liveVersionId ?? '');
+        return { data: { liveVersion, versions: versions.map(versionView), nextCursor } };
       }),
   );
 

@@ -5,6 +5,7 @@ import {
   apikeys,
   appSettings,
   buckets,
+  type Document,
   DocumentStatus,
   DocumentVersionCreator,
   documents,
@@ -23,9 +24,9 @@ import { HTTP_DEFAULTS, MCP_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/default
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus, MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';
 import { sweepPendingUploads } from '../../documents/sweep.ts';
-import { listVersions } from '../../documents/versions.ts';
+import { listVersions, makeVersionLive } from '../../documents/versions.ts';
 import { createApp } from '../../http/app.ts';
-import { BUCKET_READ_ONLY, NO_SUCH_DOCUMENT } from '../../mcp/access.ts';
+import { BUCKET_READ_ONLY, NO_SUCH_DOCUMENT, NO_SUCH_VERSION } from '../../mcp/access.ts';
 import { mcpPath } from '../../mcp/endpoint.ts';
 import { WRITE_TOOLS } from '../../mcp/tools.ts';
 import { FILE_PLACEHOLDER } from '../../mcp/uploads.ts';
@@ -360,6 +361,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       'get_document',
       'list_documents',
       'list_tags',
+      'list_versions',
       'tag_document',
       'update_document',
       'upload_document',
@@ -374,6 +376,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       'get_document',
       'list_documents',
       'list_tags',
+      'list_versions',
     ]);
     expect(readOnly.getInstructions()).toContain('read-only');
   });
@@ -436,6 +439,103 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       }
     });
 
+    describe('a document with versions', () => {
+      let updated: Document;
+
+      /** Its version 1 is a text, its live version 2 a web page and its version 3 a PDF. */
+      beforeAll(async () => {
+        updated = await document(readOnlyId, 'notes', { filename: 'Updated.txt', contentType: 'text/plain' }, 'before');
+        const label = 'The rewrite';
+        const second = await insertLiveVersion(db, updated, { contentType: 'text/html', label });
+        const createdBy = DocumentVersionCreator.Mcp;
+        const third = await insertLiveVersion(db, updated, { contentType: 'application/pdf', createdBy });
+        await makeVersionLive(db, { ...updated, liveVersionId: third.id }, second.id);
+        const { objects } = deps.backend.bucket('notes');
+        objects.set(second.objectKey, { body: Buffer.from('after'), contentType: second.contentType });
+        objects.set(third.objectKey, { body: Buffer.from('later'), contentType: third.contentType });
+      });
+
+      afterAll(async () => {
+        await db.delete(documents).where(eq(documents.id, updated.id));
+      });
+
+      it('lists its versions, newest first, and which is live', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const answer = await ok(client, 'list_versions', { id: updated.id });
+
+        const createdAt = expect.any(String);
+        const { size } = updated;
+        expect(answer).toEqual({
+          liveVersion: 2,
+          versions: [
+            { number: 3, label: null, createdBy: 'mcp', createdAt, contentType: 'application/pdf', size, sha256: null },
+            {
+              number: 2,
+              label: 'The rewrite',
+              createdBy: 'owner',
+              createdAt,
+              contentType: 'text/html',
+              size,
+              sha256: null,
+            },
+            { number: 1, label: null, createdBy: 'owner', createdAt, contentType: 'text/plain', size, sha256: null },
+          ],
+          nextCursor: null,
+        });
+      });
+
+      it('pages through its versions with a cursor', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const newest = await ok(client, 'list_versions', { id: updated.id, limit: 2 });
+        const rest = await ok(client, 'list_versions', { id: updated.id, limit: 2, cursor: newest.nextCursor });
+
+        expect(newest).toMatchObject({ versions: [{ number: 3 }, { number: 2 }], nextCursor: 2 });
+        expect(rest).toMatchObject({ versions: [{ number: 1 }], nextCursor: null });
+      });
+
+      it('reads an earlier version, saying it is not the live one', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const { data, more } = await call(client, 'get_document', { id: updated.id, version: 1 });
+
+        expect(data).toMatchObject({
+          document: { id: updated.id, version: 1, contentType: 'text/plain' },
+          note: expect.stringContaining('not the live version'),
+        });
+        expect(data.document).not.toHaveProperty('liveVersion');
+        expect(more).toEqual([{ type: 'text', text: 'before' }]);
+      });
+
+      it('gives an earlier version’s embedded resource a URI of its own', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const { more } = await call(client, 'get_document', { id: updated.id, version: 3 });
+
+        const uri = `s3a://${SLUG.readOnly}/${updated.id}?version=3`;
+        const blob = Buffer.from('later').toString('base64');
+        expect(more).toEqual([{ type: 'resource', resource: { uri, mimeType: 'application/pdf', blob } }]);
+      });
+
+      it('reads the live version by its number as it does without one', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const named = await call(client, 'get_document', { id: updated.id, version: 2 });
+
+        expect(named).toEqual(await call(client, 'get_document', { id: updated.id }));
+        expect(named.data.document).toMatchObject({ liveVersion: 2 });
+      });
+
+      it('points at list_versions for a number it does not have', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const answer = await call(client, 'get_document', { id: updated.id, version: 4 });
+
+        expect(answer).toMatchObject({ isError: true, text: NO_SUCH_VERSION });
+      });
+    });
+
     it('filters by title and by the start of the type, and pages with a cursor', async () => {
       const client = await connect(SLUG.readOnly);
       const byTitle = await ok(client, 'list_documents', { title: 'INVOICE' });
@@ -495,7 +595,10 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       ['that is not an id', () => 'not-a-uuid'],
     ])('answers the same for a document %s', async (_name, id) => {
       const client = await connect(SLUG.readOnly);
-      expect(await call(client, 'get_document', { id: id() })).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
+      const refusal = { isError: true, text: NO_SUCH_DOCUMENT };
+      expect(await call(client, 'get_document', { id: id() })).toMatchObject(refusal);
+      expect(await call(client, 'get_document', { id: id(), version: 1 })).toMatchObject(refusal);
+      expect(await call(client, 'list_versions', { id: id() })).toMatchObject(refusal);
     });
 
     it('sees MCP switched off on the very next call', async () => {
@@ -946,6 +1049,19 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
         document: { id, liveVersion: 2 },
       });
       expect(stale.more).toEqual([{ type: 'text', text: 'theirs' }]);
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it('refuses an update made from a version the owner has gone back from', async () => {
+      await ok(client, 'update_document', { id, text: 'rewritten', baseVersion: 1 });
+      const [first] = (await snapshot()).versions;
+      await app.expectOk('mutation ($id: UUID!) { setLiveVersion(id: $id) { id } }', { id: first.id });
+      const before = await snapshot();
+
+      const stale = await call(client, 'update_document', { id, text: 'more', baseVersion: 2 });
+
+      expect(JSON.parse(stale.text)).toMatchObject({ code: ErrorCode.Conflict, document: { id, liveVersion: 1 } });
+      expect(stale.more).toEqual([{ type: 'text', text: page }]);
       expect(await snapshot()).toEqual(before);
     });
 

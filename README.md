@@ -214,11 +214,12 @@ the endpoint, `http://<host>:3005/mcp/b/<slug>`, and an API key as
 valid key every request answers 401; with one, an unknown slug and a bucket
 with MCP off answer the same 404.
 
-The tools are `list_documents`, `get_document` and `list_tags` on every bucket
-(text up to 256 KiB comes back as text, an image or PDF up to 10 MiB as an
-embedded resource), and on a writable one `upload_document`, `create_upload`,
-`complete_upload`, `create_share_link`, `tag_document` and `update_document`. Tags are named, not
-picked by id: a name matches ignoring case, and one you have no tag for is
+The tools are `list_documents`, `get_document`, `list_versions` and `list_tags` on
+every bucket, and on a writable one `upload_document`, `create_upload`,
+`complete_upload`, `create_share_link`, `tag_document` and `update_document`.
+`get_document` reads the live version, or the one its `version` names: text up to
+256 KiB comes back as text, an image or PDF up to 10 MiB as an embedded resource.
+Tags are named, not picked by id: a name matches ignoring case, and one you have no tag for is
 made. `list_documents` filters by `tags` with `match: "any"` or `"all"`, and
 every document a tool answers carries its tags and `liveVersion`, the number of
 the version it serves.
@@ -281,6 +282,11 @@ update_document({ id, baseVersion: 3, edits: [{ old_str: 'Draft', new_str: 'Fina
   into.
 - **Earlier versions are kept.** A share link opens the version it was made for, so it
   doesn't show the change.
+- **You can go back.** A document's page lists its versions: preview, label or download
+  any of them, and **Make live** puts one back at the document's permanent link. No
+  version is deleted, so you can go forward again the same way. An agent can read
+  earlier versions (`list_versions`, and `get_document` with `version`), but only you
+  can go back.
 - **A document that has been updated can't be moved to another bucket** yet.
 
 ## Share links
