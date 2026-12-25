@@ -81,7 +81,8 @@ interface SweepJob {
 async function runJob({ run, what }: SweepJob): Promise<void> {
   try {
     const dropped = await run();
-    if (dropped > 0) {
+    const hasDropped = dropped > 0;
+    if (hasDropped) {
       console.log(`[sweeper] dropped ${dropped} ${what}`);
     }
   } catch (error) {
