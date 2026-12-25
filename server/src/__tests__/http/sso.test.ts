@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -41,12 +41,16 @@ let provider: FakeProvider;
 let auth: Auth;
 let appServer: Server;
 let appUrl: string;
+let staticDir: string;
 
 beforeEach(async () => {
   db = await createTestDb();
   provider = await startFakeProvider();
   // Logged refusals are expected here; keep them out of the run's output.
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  // With a built client, so a route missing here would be answered by its SPA fallback, not a 404.
+  staticDir = await mkdtemp(join(tmpdir(), 's3am-sso-'));
+  await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>s3-artifacts-mcp</title>');
   await startApp({ setAppUrl: true });
 });
 
@@ -65,15 +69,13 @@ async function startApp({ setAppUrl }: { setAppUrl: boolean }): Promise<void> {
   appUrl = `http://127.0.0.1:${(appServer.address() as AddressInfo).port}`;
   vi.stubEnv('APP_URL', setAppUrl ? appUrl : '');
   auth = createTestAuth(db).auth;
-  // With a built client, so a route missing here would be answered by its SPA fallback, not a 404.
-  const staticDir = await mkdtemp(join(tmpdir(), 's3am-sso-'));
-  await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>s3-artifacts-mcp</title>');
   outer.use(createApp({ db, auth, limiter: createRateLimiter(), ...createTestStorageDeps(db), staticDir }));
 }
 
 afterEach(async () => {
   vi.unstubAllEnvs();
   await new Promise<void>((resolve) => appServer.close(() => resolve()));
+  await rm(staticDir, { recursive: true, force: true });
   await provider.close();
   await closeTestDb(db);
 });
