@@ -8,6 +8,8 @@ import {
   MARKDOWN_DOCUMENT,
   MIXED_DOCUMENTS,
   PDF_DOCUMENT,
+  textUrl,
+  withVersions,
 } from '@/components/domain/document-fixtures';
 import { mergeResolvers, shareLinkFixture, shareLinkServer } from '@/components/domain/share-link-fixtures';
 import {
@@ -19,7 +21,7 @@ import {
   type TagLinks,
   tagServer,
 } from '@/components/domain/tag-fixtures';
-import { bucketDocumentsPath, documentPath, ROUTES } from '@/lib/routes';
+import { bucketDocumentsPath, documentPath, documentVersionPath, ROUTES } from '@/lib/routes';
 import { DocumentRoute } from './document';
 
 /**
@@ -152,6 +154,69 @@ export const Markdown: Story = {
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('heading', { name: 'Release 1.4' })).toBeInTheDocument();
     await expect(canvas.getByText('Reports · release-notes.md')).toBeInTheDocument();
+  },
+};
+
+/** Notes whose live version 2 replaced a draft that was plain text. */
+const UPDATED_NOTES = withVersions(MARKDOWN_DOCUMENT, [
+  { contentType: 'text/plain', content: textUrl('text/plain', 'The first draft.') },
+  { content: MARKDOWN_DOCUMENT.content },
+]);
+
+/** A row of the list shows its version in the preview, drawn by that version's type, with the way back. */
+export const ShowsAnEarlierVersion: Story = {
+  parameters: at(documentPath(UPDATED_NOTES.id), [UPDATED_NOTES]).parameters,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Release 1.4' })).toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole('link', { name: /Version 1/ }));
+
+    await expect(await canvas.findByText('The first draft.')).toBeInTheDocument();
+    await expect(canvas.getByText('Version 1, which is not the live one.')).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('link', { name: 'Show the live version' }));
+    await expect(await canvas.findByRole('heading', { name: 'Release 1.4' })).toBeInTheDocument();
+    await expect(canvas.queryByText('The first draft.')).not.toBeInTheDocument();
+  },
+};
+
+/** Going back to the version shown: the preview and the details are that version's, with no note any more. */
+export const GoesBack: Story = {
+  parameters: at(documentVersionPath(UPDATED_NOTES.id, 1), [UPDATED_NOTES]).parameters,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Version 1, which is not the live one.')).toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Make live: Version 1' }));
+
+    await waitFor(() => expect(canvas.queryByText('Version 1, which is not the live one.')).not.toBeInTheDocument());
+    await expect(await canvas.findByText('The first draft.')).toBeInTheDocument();
+    await expect(canvas.getByText(UPDATED_NOTES.versions?.[0]?.objectKey ?? '')).toBeInTheDocument();
+  },
+};
+
+/** A number none of its versions has. */
+const MISSING_VERSION = 9;
+
+/** A version the document doesn't have shows the live one. */
+export const NoSuchVersion: Story = {
+  parameters: at(documentVersionPath(UPDATED_NOTES.id, MISSING_VERSION), [UPDATED_NOTES]).parameters,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Release 1.4' })).toBeInTheDocument();
+    await expect(canvas.queryByText(/not the live one/)).not.toBeInTheDocument();
+  },
+};
+
+const rekeyingShown = at(documentVersionPath(UPDATED_NOTES.id, 1), [UPDATED_NOTES]);
+/** Revoking every link moves the version shown too, so its preview asks for a URL signed for its new key. */
+export const RevokesWhileShowingAnEarlierVersion: Story = {
+  parameters: rekeyingShown.parameters,
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByText('The first draft.');
+    const asked = rekeyingShown.server.calls.contentUrl.length;
+    await userEvent.click(canvas.getByRole('button', { name: 'Revoke all links' }));
+    const confirm = within(await within(canvasElement.ownerDocument.body).findByRole('alertdialog'));
+    await userEvent.click(confirm.getByRole('button', { name: 'Revoke all links' }));
+
+    await waitFor(() => expect(rekeyingShown.server.calls.contentUrl.length).toBeGreaterThan(asked));
+    await expect(rekeyingShown.server.calls.contentUrl.at(-1)?.version).toBe(1);
+    await expect(await canvas.findByText('The first draft.')).toBeInTheDocument();
   },
 };
 

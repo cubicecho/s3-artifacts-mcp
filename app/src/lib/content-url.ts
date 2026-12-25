@@ -9,26 +9,35 @@ import { graphql } from '@/__generated__';
  * quarter of an hour, so it is asked for when it is about to be used and never cached.
  */
 const DocumentContentUrl = graphql(`
-  query DocumentContentUrl($id: UUID!, $download: Boolean) {
+  query DocumentContentUrl($id: UUID!, $download: Boolean, $version: Int) {
     document(where: { id: { eq: $id } }) {
       id
-      contentUrl(download: $download)
+      contentUrl(download: $download, version: $version)
     }
   }
 `);
+
+/** What a content URL is asked for. */
+export interface ContentUrlOptions {
+  /** Whether it answers as an attachment, so the browser saves it. */
+  download: boolean;
+  /** The number of the version it opens. Left out, the live one. */
+  version?: number | undefined;
+}
 
 /**
  * Asks the server for a fresh URL to a document's bytes.
  *
  * @param client - The Apollo client.
  * @param id - The document's id.
- * @param download - Whether the URL answers as an attachment, so the browser saves it.
+ * @param options - What the URL is for.
  * @returns The URL.
  */
-export async function fetchContentUrl(client: ApolloClient, id: string, download: boolean): Promise<string> {
+export async function fetchContentUrl(client: ApolloClient, id: string, options: ContentUrlOptions): Promise<string> {
+  const { download, version } = options;
   const { data } = await client.query({
     query: DocumentContentUrl,
-    variables: { id, download },
+    variables: { id, download, version },
     fetchPolicy: 'network-only',
   });
   const url = data?.document?.contentUrl;
@@ -50,7 +59,7 @@ export interface ContentUrlState {
    * How many times it has been asked for. A player keyed by it starts over on a refresh, even
    * when the server hands back the same URL.
    */
-  version: number;
+  attempt: number;
 }
 
 /**
@@ -58,12 +67,18 @@ export interface ContentUrlState {
  *
  * @param id - The document's id.
  * @param enabled - Whether there is anything to show; off, nothing is asked.
+ * @param [version] - The number of the version to show. Left out, the live one.
  * @returns The URL's state.
  */
-export function useContentUrl(id: string, enabled: boolean): ContentUrlState {
+export function useContentUrl(id: string, enabled: boolean, version?: number): ContentUrlState {
   const client = useApolloClient();
   // Kept with what it answers, so a refresh shows nothing until its own answer is in.
-  const [answer, setAnswer] = useState<{ id: string; attempt: number; url: string } | null>(null);
+  const [answer, setAnswer] = useState<{
+    id: string;
+    version: number | undefined;
+    attempt: number;
+    url: string;
+  } | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -74,10 +89,10 @@ export function useContentUrl(id: string, enabled: boolean): ContentUrlState {
       return;
     }
     let current = true;
-    fetchContentUrl(client, id, false).then(
+    fetchContentUrl(client, id, { download: false, version }).then(
       (url) => {
         if (current) {
-          setAnswer({ id, attempt, url });
+          setAnswer({ id, version, attempt, url });
         }
       },
       () => {
@@ -89,11 +104,11 @@ export function useContentUrl(id: string, enabled: boolean): ContentUrlState {
     return () => {
       current = false;
     };
-  }, [client, id, enabled, attempt]);
+  }, [client, id, version, enabled, attempt]);
 
   const refresh = useCallback(() => setAttempt((count) => count + 1), []);
-  const isCurrent = answer?.id === id && answer.attempt === attempt;
-  return { url: isCurrent ? answer.url : null, failed, refresh, version: attempt };
+  const isCurrent = answer?.id === id && answer.version === version && answer.attempt === attempt;
+  return { url: isCurrent ? answer.url : null, failed, refresh, attempt };
 }
 
 /** A text preview the server would not hand over, with the status it answered. */

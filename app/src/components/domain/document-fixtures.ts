@@ -68,7 +68,7 @@ export const USER_ID = '9f0e1d2c-3b4a-4596-8877-665544332211';
 const SHA = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 /** A `data:` URL holding text, as a content URL for a text document. */
-function textUrl(contentType: string, text: string): string {
+export function textUrl(contentType: string, text: string): string {
   return `data:${contentType};charset=utf-8,${encodeURIComponent(text)}`;
 }
 
@@ -386,7 +386,7 @@ export function documentServer(
   const documents = startDocuments.map((document) => ({ ...document }));
   const calls = {
     createDocumentUpload: [] as { bucketId: string; filename: string; contentType?: string | null; size: number }[],
-    contentUrl: [] as { id: string; download: boolean }[],
+    contentUrl: [] as { id: string; download: boolean; version?: number }[],
     sends: [] as string[],
     moveDocument: [] as { id: string; bucketId: string }[],
     setLiveVersion: [] as string[],
@@ -490,11 +490,12 @@ export function documentServer(
         const versions = versionsOf(document);
         return versions.find((version) => version.id === document.liveVersionId) ?? versions[0];
       },
-      contentUrl: (document: DocumentFixture, args: { download?: boolean | null }) => {
+      contentUrl: (document: DocumentFixture, args: { download?: boolean | null; version?: number | null }) => {
         const download = args.download === true;
-        calls.contentUrl.push({ id: document.id, download });
+        const version = versionsOf(document).find((entry) => entry.number === args.version);
+        calls.contentUrl.push({ id: document.id, download, ...(version && { version: version.number }) });
         const asked = calls.contentUrl.filter((call) => call.id === document.id && call.download === download).length;
-        return options.contentUrl?.(document, asked, download) ?? document.content;
+        return options.contentUrl?.(document, asked, download) ?? version?.content ?? document.content;
       },
     },
     DocumentMove: {

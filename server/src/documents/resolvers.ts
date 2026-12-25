@@ -3,6 +3,7 @@ import { resolveSelection } from '@vantreeseba/drizzle-graphql';
 import { and, eq } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
 import type { Context } from '../core/context.ts';
+import { notFound } from '../core/errors.ts';
 import { parseOrThrow } from '../core/validation.ts';
 import { typeNames } from '../graphql/naming.ts';
 import { parentIdOf } from '../graphql/parent-id.ts';
@@ -12,14 +13,15 @@ import { deleteDocument } from './delete.ts';
 import { dismissDocumentMove, moveDocument } from './move.ts';
 import { rekeyDocument } from './rekey.ts';
 import { setLiveVersion } from './rollback.ts';
-import { ownDocument } from './rows.ts';
+import { ownDocument, VERSION_NOT_FOUND } from './rows.ts';
 import { scanBucket } from './scan.ts';
 import { DOCUMENTS_SDL } from './sdl.ts';
+import { asVersion, findVersion } from './versions.ts';
 
 // The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting
-// (delete.ts), re-keying to revoke its share links (rekey.ts), and going back to an earlier version (rollback.ts). Reads are the generated
-// `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through the
-// content routes (upload.ts, download.ts), never through GraphQL.
+// (delete.ts), re-keying to revoke its share links (rekey.ts), and going back to an earlier version (rollback.ts).
+// Reads are the generated `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through
+// the content routes (upload.ts, download.ts), never through GraphQL.
 
 /** The table's key in the Drizzle schema, which `resolveSelection` names it by. */
 const DOCUMENTS_TABLE = 'documents';
@@ -63,12 +65,21 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
 
   documentFields.contentUrl.resolve = async (
     parent: { id?: unknown },
-    args: { download?: boolean | null },
+    args: { download?: boolean | null; version?: number | null },
     context: Context,
   ) => {
     // Read again rather than trusting the parent: the selection may not include the object key.
     const row = await ownDocument(context, parentIdOf(parent, 'Document.contentUrl'));
-    return signedContentUrl(context.secrets, row, args.download ?? false);
+    const download = args.download ?? false;
+    const number = args.version ?? undefined;
+    if (number === undefined) {
+      return signedContentUrl(context.secrets, row, { download });
+    }
+    const version = await findVersion(context.db, row.id, number);
+    if (version === null) {
+      throw notFound(VERSION_NOT_FOUND);
+    }
+    return signedContentUrl(context.secrets, asVersion(row, version), { download, version: number });
   };
 
   uploadFields.document.resolve = (

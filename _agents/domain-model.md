@@ -357,8 +357,8 @@ purpose per kind. Owner: `server/src/core/secrets.ts::createSecretBox`.
 #### Content URL
 
 A 15-minute signed address of a document's bytes on the app's own origin, for `<img>`
-and `<iframe>`, which cannot send a header. Owner:
-`server/src/documents/content-url.ts::signedContentUrl`.
+and `<iframe>`, which cannot send a header. It opens the live version, or the one whose
+number it was asked for. Owner: `server/src/documents/content-url.ts::signedContentUrl`.
 
 #### Row scope
 

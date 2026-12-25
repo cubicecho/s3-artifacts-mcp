@@ -34,6 +34,20 @@ export function documentPath(id: string): string {
   return ROUTES.document.replace(':id', encodeURIComponent(id));
 }
 
+/** The query-string key a document's page shows a version by: its number. */
+export const VERSION_PARAM = 'version';
+
+/**
+ * One document's page, showing one of its versions.
+ *
+ * @param id - The document's id.
+ * @param number - The version's number.
+ * @returns The path, with the version in the query string.
+ */
+export function documentVersionPath(id: string, number: number): string {
+  return `${documentPath(id)}?${new URLSearchParams({ [VERSION_PARAM]: String(number) })}`;
+}
+
 /**
  * The documents page, filtered to one bucket.
  *

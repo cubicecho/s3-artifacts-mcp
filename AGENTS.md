@@ -596,7 +596,8 @@ document and carries the owner's `user_id` like every table, so both have a
 `/api/documents/:id/content` is served from the app's own origin, so an uploaded
 file could otherwise run script as the app. `GET` takes a `?t=` from
 `Document.contentUrl` because `<img>`, `<iframe>` and `<video>` cannot send
-headers. What each method accepts and which headers every response carries are in
+headers. `?version=<n>` asks for another version than the live one, and the token
+is signed for that version's key. What each method accepts and which headers every response carries are in
 [security](_agents/security.md#trust-boundaries).
 
 **The bucket tree starts collapsed and stays the owner's.** `bucket-tree` passes

@@ -1,5 +1,6 @@
-import { useMutation, useQuery } from '@apollo/client/react';
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { graphql } from '@/__generated__';
 import type { DocumentVersionCreator, DocumentVersionsQuery } from '@/__generated__/graphql';
 import { CardLayout } from '@/components/card-layout';
@@ -9,11 +10,14 @@ import { LoadState } from '@/components/load-state';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CircleCheck } from '@/components/ui/icons';
+import { DownloadButton } from '@/components/ui/download-button';
+import { CircleCheck, Eye } from '@/components/ui/icons';
 import { VERSION_LIST_DEFAULTS } from '@/defaults';
-import { messageOf } from '@/lib/error-message';
+import { fetchContentUrl } from '@/lib/content-url';
+import { describeError, messageOf } from '@/lib/error-message';
 import { formatBytes, formatDateTime, joinStats } from '@/lib/format';
 import { queryLike } from '@/lib/query';
+import { documentPath, documentVersionPath } from '@/lib/routes';
 
 const { maxListed } = VERSION_LIST_DEFAULTS;
 
@@ -64,16 +68,40 @@ const CREATOR_LABELS = {
 /** One of a document's versions, as the page reads it. */
 export type ListedVersion = NonNullable<DocumentVersionsQuery['document']>['versions'][number];
 
+/**
+ * Finds the version a page is asked to show.
+ *
+ * @param versions - The document's versions.
+ * @param number - The number asked for. `NaN` and 0, which no version has, for none.
+ * @returns The version, or undefined when the document has none of that number.
+ */
+export function shownVersion(versions: readonly ListedVersion[], number: number): ListedVersion | undefined {
+  return versions.find((version) => version.number === number);
+}
+
 interface VersionRowProps {
   version: ListedVersion;
+  /** Where the page shows it. */
+  path: string;
   isLive: boolean;
+  /** The preview shows it. */
+  isShown: boolean;
   /** Another version is being made live, so this one cannot be. */
   busy: boolean;
+  /** The name it is downloaded under. */
+  filename: string;
+  /** Asks for a URL that downloads it. */
+  downloadUrl: () => Promise<string>;
+  onDownloadError: (error: unknown) => void;
   onMakeLive: () => void;
 }
 
-/** One version: its number and label, who added it, its size and when, and Make live unless it is the live one. */
-function VersionRow({ version, isLive, busy, onMakeLive }: VersionRowProps) {
+/**
+ * One version, which opens in the preview: its number and label, who added it, its size and when. Every one can be
+ * downloaded, and any but the live one made live.
+ */
+function VersionRow(props: VersionRowProps) {
+  const { version, path, isLive, isShown, busy, filename, downloadUrl, onDownloadError, onMakeLive } = props;
   const name = `Version ${version.number}`;
   return (
     <ListItem
@@ -83,18 +111,23 @@ function VersionRow({ version, isLive, busy, onMakeLive }: VersionRowProps) {
         formatBytes(version.size),
         formatDateTime(version.createdAt),
       )}
-      meta={isLive && <LiveBadge />}
+      meta={isLive ? <LiveBadge /> : isShown && <ShownBadge />}
+      selected={isShown}
+      linkSlot={<Link to={path} />}
       actionSlot={
-        !isLive && (
-          <Button
-            size="sm"
-            variant="outline"
-            content="Make live"
-            aria-label={`Make live: ${name}`}
-            disabled={busy}
-            onClick={onMakeLive}
-          />
-        )
+        <>
+          {!isLive && (
+            <Button
+              size="sm"
+              variant="outline"
+              content="Make live"
+              aria-label={`Make live: ${name}`}
+              disabled={busy}
+              onClick={onMakeLive}
+            />
+          )}
+          <DownloadButton label={`Download ${name}`} filename={filename} href={downloadUrl} onError={onDownloadError} />
+        </>
       }
     />
   );
@@ -110,27 +143,48 @@ function LiveBadge() {
   );
 }
 
+/** Marks the version in the preview when it isn't the live one. */
+function ShownBadge() {
+  return (
+    <Badge variant="outline">
+      <Eye aria-hidden />
+      Shown
+    </Badge>
+  );
+}
+
+interface DocumentVersionsProps {
+  documentId: string;
+  /** The name each version is downloaded under. */
+  filename: string;
+  /** The number of the version the page is asked to show. One the document doesn't have shows the live version. */
+  shownNumber: number;
+}
+
 /**
  * A document's versions, newest first, with Make live to go back to an earlier one. Only which version is live
  * changes, and the same button undoes it.
  */
-export function DocumentVersions({ documentId }: { documentId: string }) {
+export function DocumentVersions({ documentId, filename, shownNumber }: DocumentVersionsProps) {
+  const client = useApolloClient();
   const result = useQuery(DocumentVersionsDocument, { variables: { id: documentId } });
   const [setLiveVersion, rollback] = useMutation(SetLiveVersion);
   const [showingAll, setShowingAll] = useState(false);
-  const [refusal, setRefusal] = useState<{ title: string; message: string } | null>(null);
+  const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
 
   const versions = result.data?.document?.versions ?? [];
   const liveVersionId = result.data?.document?.liveVersion?.id;
+  const shown = shownVersion(versions, shownNumber);
+  const shownId = shown?.id ?? liveVersionId;
   const listed = showingAll ? versions : versions.slice(0, maxListed);
   const hasMore = listed.length < versions.length;
 
   async function makeLive(version: ListedVersion) {
-    setRefusal(null);
+    setFailure(null);
     try {
       await setLiveVersion({ variables: { id: version.id } });
     } catch (error) {
-      setRefusal({
+      setFailure({
         title: `Could not make version ${version.number} live`,
         message: messageOf(error) ?? 'The server refused it',
       });
@@ -144,7 +198,7 @@ export function DocumentVersions({ documentId }: { documentId: string }) {
       description="The document and its permanent link serve the live version. Share links keep the version they were made for."
       contentSlot={
         <div className="grid gap-4">
-          {refusal && <Alert variant="destructive" title={refusal.title} description={refusal.message} />}
+          {failure && <Alert variant="destructive" title={failure.title} description={failure.message} />}
           {versions.length === 0 ? (
             <LoadState compact query={queryLike(result)} what="the versions" count={versions.length} />
           ) : (
@@ -154,8 +208,22 @@ export function DocumentVersions({ documentId }: { documentId: string }) {
                 <VersionRow
                   key={version.id}
                   version={version}
+                  path={
+                    version.id === liveVersionId
+                      ? documentPath(documentId)
+                      : documentVersionPath(documentId, version.number)
+                  }
                   isLive={version.id === liveVersionId}
+                  isShown={version.id === shownId}
                   busy={rollback.loading}
+                  filename={filename}
+                  downloadUrl={() => fetchContentUrl(client, documentId, { download: true, version: version.number })}
+                  onDownloadError={(error) =>
+                    setFailure({
+                      title: `Could not download version ${version.number}`,
+                      message: describeError(error),
+                    })
+                  }
                   onMakeLive={() => void makeLive(version)}
                 />
               ))}

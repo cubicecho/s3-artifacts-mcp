@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { documentPath, documentVersionPath } from '@/lib/routes';
 import { MINIO_BUCKET, S3_BUCKET } from './bucket-fixtures';
 import { type DocumentFixture, documentServer, MARKDOWN_DOCUMENT, withVersions } from './document-fixtures';
 import { DocumentVersions } from './document-versions';
@@ -32,7 +33,10 @@ function served(document: DocumentFixture, options: ServerOptions = {}) {
   const server = documentServer([MINIO_BUCKET, S3_BUCKET], [document], options);
   return {
     server,
-    story: { args: { documentId: document.id }, parameters: { apolloClient: { resolvers: server.resolvers } } },
+    story: {
+      args: { documentId: document.id, filename: document.filename, shownNumber: 0 },
+      parameters: { apolloClient: { resolvers: server.resolvers } },
+    },
   };
 }
 
@@ -73,7 +77,7 @@ export const One: Story = {
 
     await expect(rows).toHaveLength(1);
     await expect(within(rows[0]).getByText('Live')).toBeInTheDocument();
-    await expect(canvas.queryByRole('button')).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('button', { name: /^Make live/ })).not.toBeInTheDocument();
   },
 };
 
@@ -112,6 +116,32 @@ export const Refused: Story = {
     await expect(canvas.getByText('The file of version 1 is not in the bucket.')).toBeInTheDocument();
     const [third] = await rowsOf(canvas);
     await expect(within(third).getByText('Live')).toBeInTheDocument();
+  },
+};
+
+/** The version in the preview is marked in words, and each row leads to its own. */
+export const ShowsAnother: Story = {
+  args: { ...served(UPDATED_DOCUMENT).story.args, shownNumber: 1 },
+  play: async ({ canvas }) => {
+    const [third, second, first] = await rowsOf(canvas);
+
+    await expect(within(first).getByText('Shown')).toBeInTheDocument();
+    await expect(within(first).getByRole('link')).toHaveAttribute('aria-current', 'page');
+    await expect(within(second).getByRole('link')).toHaveAttribute('href', documentVersionPath(UPDATED_DOCUMENT.id, 2));
+    await expect(within(third).getByRole('link')).toHaveAttribute('href', documentPath(UPDATED_DOCUMENT.id));
+  },
+};
+
+const downloading = served(UPDATED_DOCUMENT);
+/** Download asks for an attachment URL of that version, when pressed. */
+export const Downloads: Story = {
+  ...downloading.story,
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Download Version 1' }));
+
+    await waitFor(() =>
+      expect(downloading.server.calls.contentUrl).toEqual([{ id: UPDATED_DOCUMENT.id, download: true, version: 1 }]),
+    );
   },
 };
 

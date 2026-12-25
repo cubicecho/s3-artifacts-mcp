@@ -41,10 +41,12 @@ export const DOCUMENTS_SDL = parse(`
     """
     A URL that reads the document's bytes without a session, for \`<img>\`, \`<iframe>\`, \`<video>\` and
     \`<a download>\`, which cannot send one. It is relative (same origin), stops working after a few minutes, and
-    stops at once when the document's object key changes. \`download\` asks for an attachment rather than inline.
-    Only a \`ready\` document's URL answers. Select \`id\` beside it.
+    stops at once when the object key of the version it opens changes. \`download\` asks for an attachment rather than
+    inline. \`version\` is a version's number, NOT_FOUND when the document has none of that number; left out, the URL
+    is for the live version, and stops working once another one is live. Only a \`ready\` document's URL answers.
+    Select \`id\` beside it.
     """
-    contentUrl(download: Boolean = false): String!
+    contentUrl(download: Boolean = false, version: Int): String!
   }
 
   extend type Mutation {

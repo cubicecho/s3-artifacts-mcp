@@ -12,6 +12,7 @@ import { ContentFetchError, fetchContentText, useContentUrl } from '@/lib/conten
 import { PreviewKind, previewKind, typeLabel } from '@/lib/document-type';
 import { describeError } from '@/lib/error-message';
 import { formatBytes } from '@/lib/format';
+import type { SlotNode } from '@/lib/utils';
 
 /** What the preview needs to know about its document. */
 export interface PreviewDocument {
@@ -19,10 +20,16 @@ export interface PreviewDocument {
   title: string;
   contentType: string;
   size: number;
+  /** The number of the version shown, whose type and size these are. Left out, the live one. */
+  version?: number;
 }
 
 interface DocumentPreviewCardProps {
   document: PreviewDocument;
+  /** A line under the card's title, saying what is shown when it isn't the live version. */
+  description?: string | undefined;
+  /** What goes with that line, at the header's far end. */
+  actionSlot?: SlotNode | undefined;
 }
 
 /** The kinds that are fetched and drawn as text, and so are held to the size cap. */
@@ -64,14 +71,11 @@ function isWebPage(contentType: string): boolean {
  *
  * The URL expires after a quarter of an hour, so a player or image that fails to load asks for a
  * fresh one once before it says it failed.
- *
- * @param props - The document.
- * @returns The preview card.
  */
-export function DocumentPreviewCard({ document }: DocumentPreviewCardProps) {
+export function DocumentPreviewCard({ document, description, actionSlot }: DocumentPreviewCardProps) {
   const kind = previewKind(document.contentType);
   const reason = notShownBecause(document, kind);
-  const { url, failed, refresh, version } = useContentUrl(document.id, reason === null);
+  const { url, failed, refresh, attempt } = useContentUrl(document.id, reason === null, document.version);
   // The URL a load failed on and was refreshed for. Failing again on the fresh one is a real failure.
   const retriedFor = useRef<string | null>(null);
   // The URL that failed for good. Kept by URL rather than as a flag, so a fresh URL is a fresh
@@ -118,11 +122,11 @@ export function DocumentPreviewCard({ document }: DocumentPreviewCardProps) {
         : 'The file did not load. The bucket may be unreachable from the server.',
     );
   } else if (url === null) {
-    return <CardLayout level={2} title="Preview" loading />;
+    return <CardLayout level={2} title="Preview" description={description} actionSlot={actionSlot} loading />;
   } else {
     body = (
       <PreviewBody
-        key={version}
+        key={attempt}
         document={document}
         kind={kind}
         url={url}
@@ -133,7 +137,7 @@ export function DocumentPreviewCard({ document }: DocumentPreviewCardProps) {
     );
   }
 
-  return <CardLayout level={2} title="Preview" contentSlot={body} />;
+  return <CardLayout level={2} title="Preview" description={description} actionSlot={actionSlot} contentSlot={body} />;
 }
 
 interface PreviewBodyProps {

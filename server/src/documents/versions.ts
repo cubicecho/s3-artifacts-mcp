@@ -10,6 +10,7 @@ import {
   type NewDocument,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { and, asc, eq, inArray, max, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { objectKeyFor } from './keys.ts';
 
 // A document's versions and its live one. The document's own key, size, type and hash are a copy of its live
@@ -18,6 +19,8 @@ import { objectKeyFor } from './keys.ts';
 
 /** The number of the version a document is made with. */
 export const FIRST_VERSION = 1;
+/** A version's number, as a caller sends it. No larger than its column holds. */
+export const versionNumberSchema = z.int32().positive();
 
 /** The id of version 1 of the document an `UPDATE documents` is changing. */
 const firstVersionId = sql`(
@@ -113,6 +116,38 @@ export function listVersions(db: DB, documentId: string): Promise<DocumentVersio
     .from(documentVersions)
     .where(eq(documentVersions.documentId, documentId))
     .orderBy(asc(documentVersions.number));
+}
+
+/**
+ * Finds a document's version by its number.
+ *
+ * @param db - The database.
+ * @param documentId - The document, already checked to be one the caller may read.
+ * @param number - The version's number, as sent.
+ * @returns The version, or null when the document has none of that number, or it is not one.
+ */
+export async function findVersion(db: DB, documentId: string, number: unknown): Promise<DocumentVersion | null> {
+  const parsed = versionNumberSchema.safeParse(number);
+  if (!parsed.success) {
+    return null;
+  }
+  const [version] = await db
+    .select()
+    .from(documentVersions)
+    .where(and(eq(documentVersions.documentId, documentId), eq(documentVersions.number, parsed.data)));
+  return version ?? null;
+}
+
+/**
+ * A document as it reads in one of its versions, whichever is live.
+ *
+ * @param document - The document.
+ * @param version - One of its versions.
+ * @returns The document's row with that version's key, size, type and hash. Never to be written back.
+ */
+export function asVersion(document: Document, version: DocumentVersion): Document {
+  const { objectKey, size, sha256, contentType } = version;
+  return { ...document, objectKey, size, sha256, contentType };
 }
 
 /**
