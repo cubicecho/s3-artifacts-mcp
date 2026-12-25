@@ -1,7 +1,7 @@
 // Whether a share link still opens. The bucket decides, not this database: a link works until its signature
-// expires, or until the version it was signed for leaves that key: the document was re-keyed or moved, or the version was
-// pruned. A new live version revokes nothing by itself. Revoked wins over expired, so a revoked link stays revoked rather than turning "expired" when its
-// time is up.
+// expires, or until the version it was signed for leaves that key: the document was re-keyed or moved, or the version
+// was pruned. A new live version revokes nothing by itself. Revoked wins over expired, so a revoked link stays revoked
+// rather than turning "expired" when its time is up.
 
 /** Whether a share link still opens, as far as the server can tell. */
 export const ShareLinkState = {
