@@ -279,9 +279,25 @@ update_document({ id, baseVersion: 3, edits: [{ old_str: 'Draft', new_str: 'Fina
   live since, nothing is changed: the answer is an error with the code `CONFLICT`,
   the live version's number and its text (up to 256 KiB), for the agent to merge
   into.
-- **Earlier versions are kept.** A share link opens the version it was made for, so it
+- **Earlier versions are kept,** every one of them unless you set a
+  [limit](#old-versions). A share link opens the version it was made for, so it
   doesn't show the change.
-- **A document that has been updated can't be moved to another bucket** yet.
+- **A document that has been updated can't be moved to another bucket** while it has
+  more than one version.
+
+### Old versions
+
+Each version is a file in your bucket, so a document that is updated often takes
+more space every time. **Settings → General → Versions of a document** can keep only
+the last few of each, from 1 to 1,000. It starts on keeping every version.
+
+- **The live version counts as one of them and is never deleted,** even when it is older
+  than the last few.
+- **Deleted versions are gone for good,** from the bucket too. It happens within
+  minutes, but never to a version less than an hour old.
+- **A share link to a deleted version stops working** and shows as revoked. The
+  document's permanent URL isn't affected.
+- **If the bucket refuses the delete,** the server tries again every few minutes.
 
 ## Share links
 
@@ -355,7 +371,8 @@ bucket and not by this app.
   the object to a new key and deletes the old one, so every link made so far
   answers 404 and shows as revoked. A file a scan found leaves the path you put
   it at for one the app makes. If the bucket refuses the delete, nothing is
-  revoked and the app says so.
+  revoked and the app says so. A link also dies with its version, when you keep
+  only the [last versions](#old-versions).
 - **Rotating the bucket's access key** kills every link signed with it. The
   bucket form says so when you change the key.
 - **Changing `BETTER_AUTH_SECRET`** signs you out, makes every stored bucket
@@ -375,7 +392,7 @@ bucket and not by this app.
 ## Configuration
 
 **The server reads only these.** Everything else (buckets, the upload limit,
-share-link defaults, OIDC) is set in the app.
+share-link defaults, how many versions are kept, OIDC) is set in the app.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -512,7 +529,8 @@ are untouched.
 - **Releases up to 2.0.0 ignore a key's bucket limit.** Before going back to one,
   revoke your limited keys, or they reach every bucket you shared over MCP.
 - **A share link is a bearer URL.** Anyone who has it can open the file until it
-  expires, at most 7 days, or until you revoke all of the document's links. It
+  expires, at most 7 days, until you revoke all of the document's links, or until
+  the version it opens is deleted. It
   is stored encrypted, and shown only to you.
 - **The bucket's public endpoint is public.** Without a valid signature it
   refuses every request, but it is reachable; give it TLS too if links leave

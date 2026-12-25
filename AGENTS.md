@@ -360,7 +360,7 @@ client gone) aborts the multipart upload and deletes the object and the row.
 The sweeper (`documents/sweep.ts`, started only in `index.ts`) drops pending
 rows idle past `UPLOAD_DEFAULTS.pendingTtlMinutes`, and any object at their
 key, which is also how an MCP `create_upload` that never completes is cleaned
-up. Making a row ready is `markReady` (`documents/versions.ts`) and restarting its sweep clock is
+up. After those it prunes old versions, below. Making a row ready is `markReady` (`documents/versions.ts`) and restarting its sweep clock is
 `claimPending` (`documents/rows.ts`), for the PUT route and MCP alike. Lists show `ready` only.
 Object keys are `<uuid>-v<n>-<ascii filename>` at the bucket's top level. The size
 limit is the owner's `app_settings.max_upload_bytes`, read by both
@@ -388,6 +388,20 @@ document is pending. Rules that are easy to break:
   delete, a link's state and the keys a scan passes over. A move takes only a
   document with one version, CONFLICT otherwise.
 
+**The sweeper prunes the versions past `app_settings.keep_versions`**
+(`documents/prune.ts`, [0028](_agents/decisions/0028-old-versions-are-pruned-in-two-steps.md)).
+0 keeps every version and is the default. Rules that are easy to break:
+
+- **Stamp, then object, then row.** `pruned_at` is set under the document's row lock on
+  versions that aren't live. The row goes only after its object, guarded on the key it was
+  read at, so a refused delete or a re-key meanwhile leaves it for the next sweep.
+- **A stamped version is on its way out, not gone.** The `documentVersions` scope hides it and
+  `makeVersionLive` refuses it, and anything new that makes a version live must too. What
+  acts on objects or keys (a re-key, a delete, a scan, a link's state, a move's
+  one-version rule, the next version's number) still counts it.
+- **A version under `VERSION_DEFAULTS.pruneMinAgeMinutes` old is neither pruned nor counted**
+  unless it is live: it may be an update whose bytes are still arriving, or that fails.
+
 **`app_settings` is one row per account, unique and scoped by `user_id`.** It is
 "the instance's settings" only because there is one owner; it has a `scope`
 entry and a `contextValues.userId` like any table, so the tenancy test covers
@@ -397,7 +411,7 @@ that predates the table, and `readAppSettings` makes it if it is somehow gone,
 so no path depends on the hook. Its columns' defaults are
 `APP_SETTINGS_DEFAULTS` in `db/src/defaults.ts`; the bounds every value is
 checked against are in `core/defaults.ts` (`UPLOAD_DEFAULTS.min/maxUploadBytes`,
-`SHARE_LINK_DEFAULTS.min/maxExpiryHours`, `ARTIFACT_DEFAULTS.maxCdnHosts`) and reach
+`SHARE_LINK_DEFAULTS.min/maxExpiryHours`, `ARTIFACT_DEFAULTS.maxCdnHosts`, `VERSION_DEFAULTS.maxKeepVersions`) and reach
 the app through `appSettingsLimits`. A new setting is a column, a bound in a defaults group,
 and a field on `updateAppSettings`, never an env var. The cache keys
 `AppSettings` by `userId` (`TYPE_POLICIES` in `lib/apollo.ts`), so select it.
@@ -418,11 +432,11 @@ the bucket, not this database, decides whether one opens.**
   `BETTER_AUTH_SECRET` has changed.
 - `ShareLink.state` is worked out, never stored: **revoked** when the link's
   `object_key` is no longer any version's of its document, else **expired** past
-  `expires_at`, else **active**. Another version going live revokes nothing. Revoked wins, so a revoked link never turns
+  `expires_at`, else **active**. Another version going live revokes nothing; pruning a version revokes its links. Revoked wins, so a revoked link never turns
   "expired" later.
 - `deleteShareLink` removes the row only. The URL keeps working until it
   expires, and the UI calls it "Remove from list" and says so.
-- **Revoking means the object leaves its key: `rekeyDocument`, or a move to another bucket.** A re-key's order matters
+- **Revoking every link on purpose means the object leaves its key: `rekeyDocument`, or a move to another bucket.** A re-key's order matters
   (`documents/rekey.ts`): copy to `objectKeyFor(newUuid, number, filename)`, then move
   the row (guarded on the old key, so a racing re-key or delete answers
   CONFLICT and the copy is deleted), then delete the old object. Copy first so
