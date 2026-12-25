@@ -185,7 +185,7 @@ describe('pruneVersions', () => {
       expect((await read(id)).liveVersionId).toBe(versions[1].id);
     });
 
-    it('hides the version from its owner, and never says that it is going', async () => {
+    it('hides the version from its owner', async () => {
       const client = createClient(db, owner);
       const query = '{ documentVersions { id } documents { versions { id } } }';
 
@@ -193,7 +193,13 @@ describe('pruneVersions', () => {
         documentVersions: [{ id: versions[1].id }],
         documents: [{ versions: [{ id: versions[1].id }] }],
       });
+    });
+
+    it('never says that the version is going', async () => {
+      const client = createClient(db, owner);
+
       const { message } = await client.expectError('{ documentVersions { prunedAt } }');
+
       expect(message).toMatch(/Cannot query field "prunedAt"/);
     });
 
