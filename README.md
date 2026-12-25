@@ -362,7 +362,7 @@ bucket and not by this app.
   default permission are set in Settings → General.
 - **A single link cannot be revoked before it expires.** The bucket checks the
   signature, not our database. "Remove from list" forgets a link here; the URL
-  keeps working until it expires.
+  keeps working until it expires or its version is deleted.
 - **Moving a document to another bucket** copies its file there through the
   server, in the background, then deletes the old one. Its title and tags stay.
   Every share link for it stops working, and MCP clients find it at the other

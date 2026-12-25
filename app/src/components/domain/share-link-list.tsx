@@ -74,7 +74,7 @@ function expiryText(link: ShareLinkRowFragment): string {
 
 interface ShareLinkListProps {
   links: readonly ShareLinkRowFragment[];
-  /** Removes a link from the list. Its URL keeps working until it expires. */
+  /** Removes a link from the list. Its URL keeps working until it expires or its version is deleted. */
   onRemove: (id: string) => void;
   /** Names each link's document with a link to it, for a list of every document's links. */
   showDocument?: boolean | undefined;
@@ -128,7 +128,7 @@ export function ShareLinkList({ links, onRemove, showDocument = false, onCopyErr
                   title={`Remove “${name}” from the list?`}
                   description={
                     isActive
-                      ? 'The link keeps working until it expires: the bucket checks its signature, not this list. To stop it now, revoke all of the document’s links instead.'
+                      ? 'The link keeps working until it expires or the version it opens is deleted: the bucket checks its signature, not this list. To stop it now, revoke all of the document’s links instead.'
                       : 'Only the row goes. The link already no longer opens.'
                   }
                   confirmLabel="Remove from list"

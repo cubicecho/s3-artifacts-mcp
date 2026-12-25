@@ -65,7 +65,7 @@ export function ShareLinkSettings() {
     <CardLayout
       level={2}
       title="Share links"
-      description="Every link made for your documents. Removing one from the list does not stop it: it works until it expires, unless its document's links are revoked."
+      description="Every link made for your documents. Removing one from the list does not stop it: it works until it expires, its document's links are revoked, or the version it opens is deleted."
       contentSlot={
         <div className="grid gap-4">
           {links.length > 0 && (
