@@ -114,27 +114,47 @@ describe('the sweeper', () => {
     expect(await remainingIds()).toEqual([]);
   });
 
-  it.each([
-    ['drops uploads and prunes versions on its timer', false, [0, 1]],
-    ['prunes versions even when the unfinished uploads cannot be read', true, [1, 1]],
-  ])('%s', async (_case, isFirstJobBroken, [pendingLeft, versionsLeft]) => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const pending = await documentFrom(0, { updatedAt: new Date(0) });
-    const document = await documentFrom(0, { status: DocumentStatus.Ready, createdAt: new Date(0) });
-    await insertLiveVersion(db, document);
-    await db.update(appSettings).set({ keepVersions: 1 });
-    if (isFirstJobBroken) {
+  describe('on its timer', () => {
+    let pendingId: string;
+    let documentId: string;
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const pending = await documentFrom(0, { updatedAt: new Date(0) });
+      const document = await documentFrom(0, { status: DocumentStatus.Ready, createdAt: new Date(0) });
+      await insertLiveVersion(db, document);
+      await db.update(appSettings).set({ keepVersions: 1 });
+      pendingId = pending.id;
+      documentId = document.id;
+    });
+
+    /** Starts the sweeper and lets its timer fire once. */
+    function sweepOnce(): void {
+      const sweeper = startSweeper({ db, storage: deps.storage });
+      vi.advanceTimersByTime(sweepIntervalMinutes * SECONDS_PER_MINUTE * MS_PER_SECOND);
+      sweeper.stop();
+    }
+
+    /** How many versions a document has. */
+    const versionsOf = (id: string): Promise<number> =>
+      db.$count(documentVersions, eq(documentVersions.documentId, id));
+
+    it('drops unfinished uploads and prunes old versions', async () => {
+      sweepOnce();
+
+      await expect.poll(() => versionsOf(documentId)).toBe(1);
+      expect(await remainingIds()).toEqual([documentId]);
+    });
+
+    it('prunes old versions even when the unfinished uploads cannot be read', async () => {
       vi.spyOn(db, 'select').mockImplementationOnce(() => {
         throw new Error('the database went away');
       });
-    }
-    const versionsOf = async (id: string) =>
-      (await db.select().from(documentVersions).where(eq(documentVersions.documentId, id))).length;
 
-    const sweeper = startSweeper({ db, storage: deps.storage });
-    vi.advanceTimersByTime(sweepIntervalMinutes * SECONDS_PER_MINUTE * MS_PER_SECOND);
-    await expect.poll(() => versionsOf(document.id)).toBe(versionsLeft);
-    expect(await versionsOf(pending.id)).toBe(pendingLeft);
-    sweeper.stop();
+      sweepOnce();
+
+      await expect.poll(() => versionsOf(documentId)).toBe(1);
+      expect(await remainingIds()).toEqual([pendingId, documentId].sort());
+    });
   });
 });

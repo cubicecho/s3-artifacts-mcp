@@ -116,13 +116,20 @@ describe('app settings', () => {
     expect(updateAppSettings.artifactCdnHosts).toEqual(artifactCdnHosts);
   });
 
-  it('goes back to keeping every version with a 0, and leaves the limit alone with a null', async () => {
+  it('goes back to keeping every version with a 0', async () => {
     await client().expectOk(UPDATE, { input: { keepVersions: 3 } });
-    const { updateAppSettings: unchanged } = await client().expectOk(UPDATE, { input: { keepVersions: null } });
-    expect(unchanged.keepVersions).toBe(3);
 
-    const { updateAppSettings: cleared } = await client().expectOk(UPDATE, { input: { keepVersions: 0 } });
-    expect(cleared.keepVersions).toBe(0);
+    const { updateAppSettings } = await client().expectOk(UPDATE, { input: { keepVersions: 0 } });
+
+    expect(updateAppSettings.keepVersions).toBe(0);
+  });
+
+  it('leaves the version limit alone with a null', async () => {
+    await client().expectOk(UPDATE, { input: { keepVersions: 3 } });
+
+    const { updateAppSettings } = await client().expectOk(UPDATE, { input: { keepVersions: null } });
+
+    expect(updateAppSettings.keepVersions).toBe(3);
   });
 
   it('makes the row when an account has none', async () => {
