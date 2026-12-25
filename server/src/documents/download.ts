@@ -11,11 +11,13 @@ import { RouteError, sendRouteError } from '../http/route-error.ts';
 import type { StorageRegistry } from '../storage/registry.ts';
 import { type ByteRange, contentDisposition, Disposition, describeStorageError } from '../storage/storage.ts';
 import { openBucketStorage } from './bucket-storage.ts';
-import { DOWNLOAD_ON, DOWNLOAD_PARAM, isValidContentToken } from './content-url.ts';
+import { DOWNLOAD_ON, DOWNLOAD_PARAM, isValidContentToken, VERSION_PARAM } from './content-url.ts';
 import { DOCUMENT_NOT_FOUND, findOwnedDocument, findReadyDocument } from './rows.ts';
+import { asVersion, findVersion } from './versions.ts';
 
-// `GET /api/documents/:id/content[?download=1]`: a ready document's bytes, streamed from its bucket
-// through the server (D4). It honours a single `Range`, so PDFs and video can seek.
+// `GET /api/documents/:id/content[?download=1][&version=<n>]`: a ready document's bytes, its live version's unless
+// another is asked for, streamed from its bucket through the server (D4). It honours a single `Range`, so PDFs and
+// video can seek.
 //
 // The bytes are served from the app's own origin, so a document must never be able to act as the
 // app: every answer is `nosniff`, and anything but a passive type (images, audio, video, PDF, plain
@@ -248,28 +250,44 @@ export function createDownloadHandler({ db, storage: registry, secrets }: Downlo
   const send = createDocumentSender(registry);
 
   /**
-   * Finds the document the caller may read.
+   * Finds a ready document, in the version the URL asks for.
    *
    * @param id - The id in the path.
+   * @param access - The session's user, who must own it, or the URL's token, which is not checked here.
+   * @param version - The `version` parameter as sent, or undefined for the live one.
+   * @returns The document as that version, or null when there is no such document or version for the caller.
+   */
+  const find = async (id: unknown, access: ContentAccess, version: unknown): Promise<Document | null> => {
+    const document =
+      'token' in access ? await findReadyDocument(db, id) : await findOwnedDocument(db, access.userId, id);
+    const isUnreadable = document === null || document.status !== DocumentStatus.Ready;
+    if (isUnreadable) {
+      return null;
+    }
+    if (version === undefined) {
+      return document;
+    }
+    const asked = await findVersion(db, document.id, Number(version));
+    return asked === null ? null : asVersion(document, asked);
+  };
+
+  /**
+   * Finds the document the caller may read.
+   *
+   * @param req - The request, whose path names it and whose query may name a version.
    * @param access - The session's user, or the URL's token.
    * @param download - Whether an attachment is asked for, which a token must have been signed for.
-   * @returns The ready document.
-   * @throws RouteError NOT_FOUND for a document that is missing, not ready, not the caller's, or whose token is
-   *   wrong, stale or expired: none of these confirms that it exists.
+   * @returns The ready document, as the version asked for.
+   * @throws {@link RouteError} NOT_FOUND for a document or version that is missing, not ready or not the caller's.
+   * @throws {@link RouteError} NOT_FOUND for a token that is wrong, stale or expired.
    */
-  const readable = async (id: unknown, access: ContentAccess, download: boolean): Promise<Document> => {
-    const notFound = new RouteError(HttpStatus.NotFound, ErrorCode.NotFound, DOCUMENT_NOT_FOUND);
-    if ('token' in access) {
-      const document = await findReadyDocument(db, id);
-      const isValid = document !== null && isValidContentToken(secrets, document, access.token, download);
-      if (isValid) {
-        return document;
-      }
-      throw notFound;
-    }
-    const document = await findOwnedDocument(db, access.userId, id);
-    if (document === null || document.status !== DocumentStatus.Ready) {
-      throw notFound;
+  const readable = async (req: Request, access: ContentAccess, download: boolean): Promise<Document> => {
+    const document = await find(req.params.id, access, req.query[VERSION_PARAM]);
+    const isRefused =
+      document !== null && 'token' in access && !isValidContentToken(secrets, document, access.token, download);
+    const isUnreadable = document === null || isRefused;
+    if (isUnreadable) {
+      throw new RouteError(HttpStatus.NotFound, ErrorCode.NotFound, DOCUMENT_NOT_FOUND);
     }
     return document;
   };
@@ -277,7 +295,7 @@ export function createDownloadHandler({ db, storage: registry, secrets }: Downlo
   return async (req: Request, res: Response, access: ContentAccess): Promise<void> => {
     const download = req.query[DOWNLOAD_PARAM] === DOWNLOAD_ON;
     try {
-      const document = await readable(req.params.id, access, download);
+      const document = await readable(req, access, download);
       await send(req, res, { document, headers: contentHeaders(document, download), range: req.headers.range });
     } catch (error) {
       if (error instanceof RouteError) {

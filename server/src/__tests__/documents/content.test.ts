@@ -14,6 +14,7 @@ import { objectKeyFor } from '../../documents/keys.ts';
 import { createApp } from '../../http/app.ts';
 import {
   closeTestDb,
+  createClient,
   createSessionToken,
   createTestAuth,
   createTestDb,
@@ -22,6 +23,7 @@ import {
   expectLiveVersionCopied,
   insertBucket,
   insertDocument,
+  insertLiveVersion,
   resetTestDb,
   type TestDb,
   type TestStorageDeps,
@@ -411,7 +413,7 @@ describe('document content routes', () => {
 
     it('reads a document with no session while the URL is fresh', async () => {
       const document = await ready(BINARY);
-      const response = await fetch(`${origin}${signedContentUrl(deps.secrets, document, false)}`);
+      const response = await fetch(`${origin}${signedContentUrl(deps.secrets, document, { download: false })}`);
       expect(response.status).toBe(HttpStatus.Ok);
       expect(Buffer.from(await response.arrayBuffer())).toEqual(BINARY);
       expect(response.headers.get('referrer-policy')).toBe('no-referrer');
@@ -419,7 +421,7 @@ describe('document content routes', () => {
 
     it('honours a range and the download flag it was signed with', async () => {
       const document = await ready(BINARY);
-      const response = await fetch(`${origin}${signedContentUrl(deps.secrets, document, true)}`, {
+      const response = await fetch(`${origin}${signedContentUrl(deps.secrets, document, { download: true })}`, {
         headers: { range: 'bytes=0-3' },
       });
       expect(response.status).toBe(HttpStatus.PartialContent);
@@ -428,22 +430,33 @@ describe('document content routes', () => {
 
     it('answers 404, not 401, once it has expired', async () => {
       const document = await ready(BINARY);
-      const stale = signedContentUrl(deps.secrets, document, false, ago(CONTENT_DEFAULTS.urlTtlMinutes + 1));
+      const stale = signedContentUrl(
+        deps.secrets,
+        document,
+        { download: false },
+        ago(CONTENT_DEFAULTS.urlTtlMinutes + 1),
+      );
       expect((await fetch(`${origin}${stale}`)).status).toBe(HttpStatus.NotFound);
-      const fresh = signedContentUrl(deps.secrets, document, false, ago(CONTENT_DEFAULTS.urlTtlMinutes - 1));
+      const fresh = signedContentUrl(
+        deps.secrets,
+        document,
+        { download: false },
+        ago(CONTENT_DEFAULTS.urlTtlMinutes - 1),
+      );
       expect((await fetch(`${origin}${fresh}`)).status).toBe(HttpStatus.Ok);
     });
 
     it('answers 404 for another document’s token', async () => {
       const mine = await ready(BINARY);
       const other = await ready(Buffer.from('other'));
-      const token = new URL(signedContentUrl(deps.secrets, other, false), origin).searchParams.get('t') ?? '';
+      const token =
+        new URL(signedContentUrl(deps.secrets, other, { download: false }), origin).searchParams.get('t') ?? '';
       expect((await fetch(url(mine.id, `?t=${encodeURIComponent(token)}`))).status).toBe(HttpStatus.NotFound);
     });
 
     it('answers 404 once the object key has changed', async () => {
       const document = await ready(BINARY);
-      const signed = signedContentUrl(deps.secrets, document, false);
+      const signed = signedContentUrl(deps.secrets, document, { download: false });
       const rekeyed = objectKeyFor(crypto.randomUUID(), 1, document.filename);
       await db.update(documents).set({ objectKey: rekeyed }).where(eq(documents.id, document.id));
       bucket.objects.set(rekeyed, { body: BINARY, contentType: document.contentType });
@@ -452,7 +465,7 @@ describe('document content routes', () => {
 
     it('answers 404 to an inline URL turned into a download, and to a forged token', async () => {
       const document = await ready(BINARY);
-      const inline = signedContentUrl(deps.secrets, document, false);
+      const inline = signedContentUrl(deps.secrets, document, { download: false });
       expect((await fetch(`${origin}${inline}&download=1`)).status).toBe(HttpStatus.NotFound);
       expect((await fetch(url(document.id, '?t=9999999999.forged'))).status).toBe(HttpStatus.NotFound);
       expect((await fetch(url(document.id, '?t='))).status).toBe(HttpStatus.NotFound);
@@ -460,9 +473,82 @@ describe('document content routes', () => {
 
     it('is not accepted for an upload', async () => {
       const document = await pending();
-      const signed = signedContentUrl(deps.secrets, document, false);
+      const signed = signedContentUrl(deps.secrets, document, { download: false });
       const response = await fetch(`${origin}${signed}`, { method: 'PUT', body: new Uint8Array(BINARY) });
       expect(response.status).toBe(HttpStatus.Unauthorized);
+    });
+  });
+
+  describe('?version=', () => {
+    const NEWER = Buffer.from('<h1>The newer version</h1>');
+
+    /** A document whose version 1 is plain bytes, and whose live version 2 is a web page. */
+    async function updated(): Promise<Document> {
+      const document = await ready(BINARY, { contentType: 'image/png' });
+      const live = await insertLiveVersion(db, document, { size: NEWER.length, contentType: 'text/html' });
+      bucket.objects.set(live.objectKey, { body: NEWER, contentType: live.contentType });
+      return document;
+    }
+
+    /** The URL `Document.contentUrl` answers the owner with. */
+    async function contentUrl(id: string, version?: number): Promise<string> {
+      const query =
+        'query ($id: UUID!, $version: Int) { document(where: { id: { eq: $id } }) { id contentUrl(version: $version) } }';
+      const { document } = await createClient(db, owner, deps).expectOk(query, { id, version });
+      return `${origin}${document.contentUrl}`;
+    }
+
+    it.each([
+      { version: 1, bytes: BINARY, type: 'image/png', policy: null },
+      { version: 2, bytes: NEWER, type: 'text/html', policy: SANDBOX_POLICY },
+      { version: undefined, bytes: NEWER, type: 'text/html', policy: SANDBOX_POLICY },
+    ])('sends version $version with its own type and policy', async ({ version, bytes, type, policy }) => {
+      const { id } = await updated();
+
+      const response = await fetch(await contentUrl(id, version));
+
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+      expect(response.headers.get('content-type')).toBe(type);
+      expect(response.headers.get('content-security-policy')).toBe(policy);
+    });
+
+    it('sends a session the version it asks for, and a part of it', async () => {
+      const { id } = await updated();
+
+      const response = await fetch(url(id, '?version=1'), {
+        headers: { ...bearer(ownerToken), range: 'bytes=0-9' },
+      });
+
+      expect(response.status).toBe(HttpStatus.PartialContent);
+      expect(response.headers.get('content-range')).toBe(`bytes 0-9/${BINARY.length}`);
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(BINARY.subarray(0, 10));
+    });
+
+    it('answers 404 to one version’s token used for another', async () => {
+      const { id } = await updated();
+      const first = await contentUrl(id, 1);
+
+      expect((await fetch(first.replace('version=1', 'version=2'))).status).toBe(HttpStatus.NotFound);
+      expect((await fetch(first.replace('&version=1', ''))).status).toBe(HttpStatus.NotFound);
+    });
+
+    it.each(['3', '0', '-1', '1.5', 'x', '', '99999999999999'])(
+      'answers the 404 of an unknown document for version "%s"',
+      async (version) => {
+        const { id } = await updated();
+        const unknown = await fetch(url(MISSING_ID), { headers: bearer(ownerToken) });
+
+        const response = await fetch(url(id, `?version=${version}`), { headers: bearer(ownerToken) });
+
+        expect(response.status).toBe(HttpStatus.NotFound);
+        expect(await response.json()).toEqual(await unknown.json());
+      },
+    );
+
+    it('gives the owner no URL for a version the document does not have', async () => {
+      const { id } = await updated();
+
+      await expect(contentUrl(id, 3)).rejects.toMatchObject({ extensions: { code: ErrorCode.NotFound } });
     });
   });
 

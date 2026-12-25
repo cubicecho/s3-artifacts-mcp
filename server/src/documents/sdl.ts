@@ -41,10 +41,12 @@ export const DOCUMENTS_SDL = parse(`
     """
     A URL that reads the document's bytes without a session, for \`<img>\`, \`<iframe>\`, \`<video>\` and
     \`<a download>\`, which cannot send one. It is relative (same origin), stops working after a few minutes, and
-    stops at once when the document's object key changes. \`download\` asks for an attachment rather than inline.
-    Only a \`ready\` document's URL answers. Select \`id\` beside it.
+    stops at once when the object key of the version it opens changes. \`download\` asks for an attachment rather than
+    inline. \`version\` is a version's number, NOT_FOUND when the document has none of that number; left out, the URL
+    is for the live version, and stops working once another one is live. Only a \`ready\` document's URL answers.
+    Select \`id\` beside it.
     """
-    contentUrl(download: Boolean = false): String!
+    contentUrl(download: Boolean = false, version: Int): String!
   }
 
   extend type Mutation {
@@ -74,6 +76,22 @@ export const DOCUMENTS_SDL = parse(`
     permission), with what was added before that kept.
     """
     scanBucket(id: UUID!): BucketScan!
+    """
+    Makes one of a document's versions the one it serves, and answers the document. \`id\` is the version's. The app,
+    the document's permanent link, new share links and MCP serve that version from then on. No version is added or
+    deleted, and share links already made keep opening the version they were made for. Making the live version live
+    again changes nothing. NOT_FOUND for a version that is missing or someone else's; CONFLICT for a document still
+    uploading or being moved, one changed while this ran, or a version whose file is not in the bucket;
+    BAD_USER_INPUT when the bucket's secret can no longer be decrypted; STORAGE_ERROR when the bucket cannot be
+    checked for the file.
+    """
+    setLiveVersion(id: UUID!): Document!
+    """
+    Changes what the caller calls one of their documents' versions, and answers the version. The label is trimmed; an
+    empty one, or none, takes the label away. BAD_USER_INPUT for one that is too long; NOT_FOUND for a version that is
+    missing or someone else's.
+    """
+    labelVersion(id: UUID!, label: String): DocumentVersion!
     """
     Revokes every share link of a document by moving its object: the file is copied to a new key at the bucket's
     top level, the document is pointed at it, and the old object is deleted, so every URL signed for the old key

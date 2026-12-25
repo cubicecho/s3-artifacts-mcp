@@ -4,11 +4,13 @@ import {
   buckets,
   type Document,
   DocumentStatus,
+  type DocumentVersion,
   documents,
   documentTags,
+  documentVersions,
   tags,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
-import { and, asc, count, desc, eq, exists, ilike, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, getColumns, ilike, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import { parseDocumentId } from '../documents/rows.ts';
 
 // What an MCP client may reach: one bucket, the one its endpoint names, and the documents in it. Everything else
@@ -245,6 +247,112 @@ export async function bucketDocumentTags(
     names.set(documentId, [...(names.get(documentId) ?? []), name]);
   }
   return names;
+}
+
+/**
+ * The numbers of the versions that rows already read were serving, by version id.
+ *
+ * @param db - The database.
+ * @param bucket - The endpoint's bucket.
+ * @param rows - Documents already read through this module.
+ * @returns Each live version's number. A pending document adds none.
+ *
+ * @remarks
+ * It goes by each row's own `liveVersionId`, so the number belongs to the bytes that row names, even when another
+ * version has gone live since it was read.
+ */
+export async function bucketVersionNumbers(
+  db: DB,
+  bucket: Bucket,
+  rows: readonly Document[],
+): Promise<Map<string, number>> {
+  const versionIds = rows.map(({ liveVersionId }) => liveVersionId).filter((id) => id !== null);
+  if (versionIds.length === 0) {
+    return new Map();
+  }
+  const versions = await db
+    .select({ id: documentVersions.id, number: documentVersions.number })
+    .from(documentVersions)
+    .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+    .where(and(inBucket(bucket), inArray(documentVersions.id, versionIds)));
+  return new Map(versions.map(({ id, number }) => [id, number]));
+}
+
+/** What a tool says about a version number its document doesn't have. */
+export const NO_SUCH_VERSION = 'The document has no version of that number. list_versions names the ones there are.';
+
+/**
+ * One version of a document in the bucket.
+ *
+ * @param db - The database.
+ * @param bucket - The endpoint's bucket.
+ * @param documentId - A document already read through this module.
+ * @param number - The version's number.
+ * @returns The version.
+ * @throws When the document has none of that number.
+ */
+export async function bucketVersion(
+  db: DB,
+  bucket: Bucket,
+  documentId: string,
+  number: number,
+): Promise<DocumentVersion> {
+  const [version] = await versionsInBucket(db, bucket, documentId, eq(documentVersions.number, number));
+  if (version === undefined) {
+    throw new Error(NO_SUCH_VERSION);
+  }
+  return version;
+}
+
+/** One page of a document's versions. */
+export interface VersionPage {
+  versions: DocumentVersion[];
+  /** The `cursor` for the next page, or null on the last. */
+  nextCursor: number | null;
+}
+
+/**
+ * A document's versions, newest first, a page at a time.
+ *
+ * @param db - The database.
+ * @param bucket - The endpoint's bucket.
+ * @param documentId - A document already read through this module.
+ * @param page - The page.
+ * @param page.limit - How many versions at most.
+ * @param [page.cursor] - The number of the last version of the page before, which this page follows.
+ * @returns The page.
+ */
+export async function listBucketVersions(
+  db: DB,
+  bucket: Bucket,
+  documentId: string,
+  { limit, cursor }: { limit: number; cursor?: number },
+): Promise<VersionPage> {
+  const follows = cursor === undefined ? undefined : lt(documentVersions.number, cursor);
+  const rows = await versionsInBucket(db, bucket, documentId, follows)
+    .orderBy(desc(documentVersions.number))
+    .limit(limit + 1);
+  const versions = rows.slice(0, limit);
+  const hasMore = rows.length > limit;
+  return { versions, nextCursor: hasMore ? (versions.at(-1)?.number ?? null) : null };
+}
+
+/**
+ * Selects the versions of a document in the bucket.
+ *
+ * @param db - The database.
+ * @param bucket - The endpoint's bucket.
+ * @param documentId - The document.
+ * @param condition - What else they must match, if anything.
+ * @returns The query, to order and limit.
+ */
+function versionsInBucket(db: DB, bucket: Bucket, documentId: string, condition: SQL | undefined) {
+  return db
+    .select(getColumns(documentVersions))
+    .from(documentVersions)
+    .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+    .where(and(inBucket(bucket), eq(documents.id, documentId), condition))
+    .$dynamic();
 }
 
 /** One of the owner's tags, and how many of the bucket's documents carry it. */

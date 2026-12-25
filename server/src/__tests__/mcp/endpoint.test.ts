@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
+import { APP_SETTINGS_DEFAULTS } from '@cubicecho/s3-artifacts-mcp-db/defaults';
 import {
   apikeys,
   appSettings,
   buckets,
+  type Document,
   DocumentStatus,
+  DocumentVersionCreator,
   documents,
   documentTags,
   type NewDocument,
@@ -15,17 +18,21 @@ import {
 import { createRateLimiter } from '@cubicecho/server-kit/rate-limit';
 import { bothEras, type Client } from '@cubicecho/server-kit/testing';
 import { eq, inArray } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Auth } from '../../auth/better-auth.ts';
 import { HTTP_DEFAULTS, MCP_DEFAULTS, UPLOAD_DEFAULTS } from '../../core/defaults.ts';
+import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus, MS_PER_SECOND, SECONDS_PER_MINUTE } from '../../core/wire.ts';
 import { sweepPendingUploads } from '../../documents/sweep.ts';
+import { listVersions, makeVersionLive } from '../../documents/versions.ts';
 import { createApp } from '../../http/app.ts';
-import { BUCKET_READ_ONLY, NO_SUCH_DOCUMENT } from '../../mcp/access.ts';
+import { BUCKET_READ_ONLY, NO_SUCH_DOCUMENT, NO_SUCH_VERSION } from '../../mcp/access.ts';
 import { mcpPath } from '../../mcp/endpoint.ts';
+import { WRITE_TOOLS } from '../../mcp/tools.ts';
 import { FILE_PLACEHOLDER } from '../../mcp/uploads.ts';
 import {
   closeTestDb,
+  createClient,
   createSessionToken,
   createTestAuth,
   createTestDb,
@@ -34,6 +41,8 @@ import {
   expectLiveVersionCopied,
   insertBucket,
   insertDocument,
+  insertLiveVersion,
+  type TestClient,
   type TestDb,
   type TestStorageDeps,
 } from '../helpers.ts';
@@ -41,6 +50,9 @@ import type { MemoryStorage } from '../memory-storage.ts';
 
 // The real app over a real socket, and the SDK's own client on each protocol era: what an agent actually does. The
 // buckets live in the in-memory backend, whose fetch answers presigned GETs and PUTs as S3 would.
+
+const REKEY = 'mutation ($id: UUID!) { rekeyDocument(id: $id) { id } }';
+const DELETE = 'mutation ($id: UUID!) { deleteDocument(id: $id) }';
 
 /** What a tool answered, read the way an agent reads it. */
 interface ToolCall {
@@ -349,7 +361,9 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       'get_document',
       'list_documents',
       'list_tags',
+      'list_versions',
       'tag_document',
+      'update_document',
       'upload_document',
     ]);
     for (const name of ['upload_document', 'complete_upload', 'create_share_link']) {
@@ -362,6 +376,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       'get_document',
       'list_documents',
       'list_tags',
+      'list_versions',
     ]);
     expect(readOnly.getInstructions()).toContain('read-only');
   });
@@ -400,6 +415,125 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       expect(listed).toContainEqual(
         expect.objectContaining({ filename: 'Field notes.md', contentType: 'text/markdown' }),
       );
+    });
+
+    it('answers the live version’s number with every document', async () => {
+      const updated = await document(readOnlyId, 'notes', { filename: 'Updated.txt' });
+      const { objectKey } = await insertLiveVersion(db, updated);
+      deps.backend.bucket('notes').objects.set(objectKey, { body: Buffer.from('again'), contentType: 'text/plain' });
+      try {
+        const client = await connect(SLUG.readOnly);
+        const { documents: listed } = await ok(client, 'list_documents');
+        const numbers = (listed as { id: string; liveVersion: number }[]).map((row) => [row.id, row.liveVersion]);
+        expect(new Map(numbers as [string, number][])).toEqual(
+          new Map([
+            [updated.id, 2],
+            [newer.id, 1],
+            [older.id, 1],
+          ]),
+        );
+        const read = await ok(client, 'get_document', { id: updated.id });
+        expect(read.document).toMatchObject({ id: updated.id, liveVersion: 2 });
+      } finally {
+        await db.delete(documents).where(eq(documents.id, updated.id));
+      }
+    });
+
+    describe('a document with versions', () => {
+      let updated: Document;
+
+      /** Its version 1 is a text, its live version 2 a web page and its version 3 a PDF. */
+      beforeAll(async () => {
+        updated = await document(readOnlyId, 'notes', { filename: 'Updated.txt', contentType: 'text/plain' }, 'before');
+        const label = 'The rewrite';
+        const second = await insertLiveVersion(db, updated, { contentType: 'text/html', label });
+        const createdBy = DocumentVersionCreator.Mcp;
+        const third = await insertLiveVersion(db, updated, { contentType: 'application/pdf', createdBy });
+        await makeVersionLive(db, { ...updated, liveVersionId: third.id }, second.id);
+        const { objects } = deps.backend.bucket('notes');
+        objects.set(second.objectKey, { body: Buffer.from('after'), contentType: second.contentType });
+        objects.set(third.objectKey, { body: Buffer.from('later'), contentType: third.contentType });
+      });
+
+      afterAll(async () => {
+        await db.delete(documents).where(eq(documents.id, updated.id));
+      });
+
+      it('lists its versions, newest first, and which is live', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const answer = await ok(client, 'list_versions', { id: updated.id });
+
+        const createdAt = expect.any(String);
+        const { size } = updated;
+        expect(answer).toEqual({
+          liveVersion: 2,
+          versions: [
+            { number: 3, label: null, createdBy: 'mcp', createdAt, contentType: 'application/pdf', size, sha256: null },
+            {
+              number: 2,
+              label: 'The rewrite',
+              createdBy: 'owner',
+              createdAt,
+              contentType: 'text/html',
+              size,
+              sha256: null,
+            },
+            { number: 1, label: null, createdBy: 'owner', createdAt, contentType: 'text/plain', size, sha256: null },
+          ],
+          nextCursor: null,
+        });
+      });
+
+      it('pages through its versions with a cursor', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const newest = await ok(client, 'list_versions', { id: updated.id, limit: 2 });
+        const rest = await ok(client, 'list_versions', { id: updated.id, limit: 2, cursor: newest.nextCursor });
+
+        expect(newest).toMatchObject({ versions: [{ number: 3 }, { number: 2 }], nextCursor: 2 });
+        expect(rest).toMatchObject({ versions: [{ number: 1 }], nextCursor: null });
+      });
+
+      it('reads an earlier version, saying it is not the live one', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const { data, more } = await call(client, 'get_document', { id: updated.id, version: 1 });
+
+        expect(data).toMatchObject({
+          document: { id: updated.id, version: 1, contentType: 'text/plain' },
+          note: expect.stringContaining('not the live version'),
+        });
+        expect(data.document).not.toHaveProperty('liveVersion');
+        expect(more).toEqual([{ type: 'text', text: 'before' }]);
+      });
+
+      it('gives an earlier version’s embedded resource a URI of its own', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const { more } = await call(client, 'get_document', { id: updated.id, version: 3 });
+
+        const uri = `s3a://${SLUG.readOnly}/${updated.id}?version=3`;
+        const blob = Buffer.from('later').toString('base64');
+        expect(more).toEqual([{ type: 'resource', resource: { uri, mimeType: 'application/pdf', blob } }]);
+      });
+
+      it('reads the live version by its number as it does without one', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const named = await call(client, 'get_document', { id: updated.id, version: 2 });
+
+        expect(named).toEqual(await call(client, 'get_document', { id: updated.id }));
+        expect(named.data.document).toMatchObject({ liveVersion: 2 });
+      });
+
+      it('points at list_versions for a number it does not have', async () => {
+        const client = await connect(SLUG.readOnly);
+
+        const answer = await call(client, 'get_document', { id: updated.id, version: 4 });
+
+        expect(answer).toMatchObject({ isError: true, text: NO_SUCH_VERSION });
+      });
     });
 
     it('filters by title and by the start of the type, and pages with a cursor', async () => {
@@ -461,7 +595,10 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       ['that is not an id', () => 'not-a-uuid'],
     ])('answers the same for a document %s', async (_name, id) => {
       const client = await connect(SLUG.readOnly);
-      expect(await call(client, 'get_document', { id: id() })).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
+      const refusal = { isError: true, text: NO_SUCH_DOCUMENT };
+      expect(await call(client, 'get_document', { id: id() })).toMatchObject(refusal);
+      expect(await call(client, 'get_document', { id: id(), version: 1 })).toMatchObject(refusal);
+      expect(await call(client, 'list_versions', { id: id() })).toMatchObject(refusal);
     });
 
     it('sees MCP switched off on the very next call', async () => {
@@ -482,7 +619,7 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
     it('refuses every write tool on a read-only bucket', async () => {
       const client = await connect(SLUG.readOnly);
       const before = await db.select().from(documents).where(eq(documents.bucketId, readOnlyId));
-      for (const name of ['upload_document', 'create_upload', 'complete_upload', 'create_share_link', 'tag_document']) {
+      for (const name of WRITE_TOOLS) {
         // A tool the server doesn't offer is a protocol error in SDK 2, not a failed result.
         const answer = client.callTool({
           name,
@@ -740,6 +877,317 @@ describe.each(await bothEras())('/mcp/b/:slug, %s era', (_era, connectOn) => {
       });
       const links = await db.select().from(shareLinks).where(eq(shareLinks.documentId, notes.id));
       expect(links).toEqual([]);
+    });
+  });
+
+  describe('updating', () => {
+    const page = '<h1>Q3</h1>\n<p>Draft, café</p>\n';
+    let client: Client;
+    /** The owner's own app, over the same buckets. */
+    let app: TestClient;
+    let id: string;
+
+    /** Everything stored for the document: its row, its versions, and every key in the bucket. */
+    async function snapshot() {
+      const [row] = await db.select().from(documents).where(eq(documents.id, id));
+      return { row, versions: await listVersions(db, id), keys: [...artifacts.objects.keys()].sort() };
+    }
+
+    /** The text the document serves. */
+    async function liveText(): Promise<string | undefined> {
+      const { row } = await snapshot();
+      return artifacts.objects.get(row.objectKey)?.body.toString('utf8');
+    }
+
+    beforeEach(async () => {
+      client = await connect(SLUG.writable);
+      app = createClient(db, owner, deps);
+      const uploaded = await ok(client, 'upload_document', {
+        filename: 'Page.html',
+        contentType: 'text/html',
+        text: page,
+      });
+      expect(uploaded.document).toMatchObject({ liveVersion: 1 });
+      id = (uploaded.document as { id: string }).id;
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await db.delete(documents).where(eq(documents.userId, owner));
+    });
+
+    it('replaces the whole text as a new live version, which the permanent URL serves', async () => {
+      const text = '<h1>Q4</h1>';
+      const before = await snapshot();
+      const updated = await ok(client, 'update_document', { id, text, baseVersion: 1, label: ' Final ' });
+      expect(updated.document).toMatchObject({
+        id,
+        title: 'Page',
+        filename: 'Page.html',
+        contentType: 'text/html; charset=utf-8',
+        size: text.length,
+        sha256: createHash('sha256').update(text).digest('hex'),
+        liveVersion: 2,
+      });
+
+      const versions = await expectLiveVersionCopied(db, id);
+      expect(versions.map(({ number, label, createdBy }) => [number, label, createdBy])).toEqual([
+        [1, null, DocumentVersionCreator.Mcp],
+        [2, 'Final', DocumentVersionCreator.Mcp],
+      ]);
+      // The version before it keeps its bytes, which a link signed for it still opens.
+      expect(artifacts.objects.get(before.row.objectKey)?.body.toString('utf8')).toBe(page);
+
+      const opened = await fetch(new URL(`/a/${id}`, origin));
+      expect(await opened.text()).toBe(text);
+      expect((await call(client, 'get_document', { id })).more).toEqual([{ type: 'text', text }]);
+    });
+
+    it('edits parts of the text, in order', async () => {
+      const edits = [
+        { old_str: 'Draft', new_str: 'Final' },
+        { old_str: 'Final, café', new_str: 'Final, $& 😀' },
+      ];
+      const updated = await ok(client, 'update_document', { id, edits, baseVersion: 1 });
+      expect(updated.document).toMatchObject({ liveVersion: 2 });
+      expect(await liveText()).toBe('<h1>Q3</h1>\n<p>Final, $& 😀</p>\n');
+    });
+
+    it.each([
+      ['a missing old_str', { edits: [{ old_str: 'Q9', new_str: 'x' }] }, /Edit 1 of 1: .* not found/],
+      [
+        'a repeated old_str after a good edit',
+        {
+          edits: [
+            { old_str: 'Q3', new_str: 'Q4' },
+            { old_str: 'h1', new_str: 'h2' },
+          ],
+        },
+        /Edit 2 of 2: .* found 2 times/,
+      ],
+      ['both text and edits', { text: 'x', edits: [{ old_str: 'Q3', new_str: 'x' }] }, /either `text`/],
+      ['neither text nor edits', {}, /either `text`/],
+      ['no edits', { edits: [] }, /edits/],
+      ['an empty old_str', { edits: [{ old_str: '', new_str: 'x' }] }, /old_str/],
+      ['empty text', { text: '' }, /empty/],
+      ['text past the inline limit', { text: 'x'.repeat(MCP_DEFAULTS.inlineUploadBytes + 1) }, /takes at most/],
+      ['no baseVersion', { text: 'x', baseVersion: undefined }, /baseVersion/],
+    ])('refuses %s, changing nothing', async (_name, args, message) => {
+      const before = await snapshot();
+      const answer = await call(client, 'update_document', { id, baseVersion: 1, ...args });
+      expect(answer).toMatchObject({ isError: true, text: expect.stringMatching(message) });
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it('refuses text past the owner’s upload limit', async () => {
+      const before = await snapshot();
+      await db.update(appSettings).set({ maxUploadBytes: 10 }).where(eq(appSettings.userId, owner));
+      try {
+        const answer = await call(client, 'update_document', { id, text: 'x'.repeat(11), baseVersion: 1 });
+        expect(answer).toMatchObject({ isError: true, text: expect.stringMatching(/upload limit/) });
+      } finally {
+        const { maxUploadBytes } = APP_SETTINGS_DEFAULTS;
+        await db.update(appSettings).set({ maxUploadBytes }).where(eq(appSettings.userId, owner));
+      }
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it.each([
+      ['an image', { filename: 'a.png', contentType: 'image/png' }, 'hello', { text: 'x' }, /changes text only/],
+      [
+        'text of another charset',
+        { filename: 'a.txt', contentType: 'text/plain; charset=iso-8859-1' },
+        'hello',
+        { text: 'x' },
+        /writes UTF-8 only/,
+      ],
+      [
+        'edits to bytes that are not UTF-8',
+        { filename: 'b.txt' },
+        Buffer.from([0x63, 0xe9]),
+        { edits: [{ old_str: 'c', new_str: 'k' }] },
+        /not UTF-8/,
+      ],
+    ])('refuses %s', async (_name, values, body, args, message) => {
+      const refused = await document(writableId, 'artifacts', values, body);
+
+      const answer = await call(client, 'update_document', { id: refused.id, baseVersion: 1, ...args });
+
+      expect(answer).toMatchObject({ isError: true, text: expect.stringMatching(message) });
+      expect(await listVersions(db, refused.id)).toHaveLength(1);
+    });
+
+    it('answers a document in another bucket as a missing one', async () => {
+      const notes = await document(readOnlyId, 'notes', { filename: 'Notes.txt' });
+
+      const answer = await call(client, 'update_document', { id: notes.id, text: 'x', baseVersion: 1 });
+
+      expect(answer).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
+    });
+
+    it('leaves the live version alone when the bucket refuses the PUT', async () => {
+      const before = await snapshot();
+      artifacts.failures.upload = 'AccessDenied';
+      try {
+        const answer = await call(client, 'update_document', { id, text: 'x', baseVersion: 1 });
+        const text = expect.stringMatching(/nothing was changed \(AccessDenied\)/);
+        expect(answer).toMatchObject({ isError: true, text });
+      } finally {
+        delete artifacts.failures.upload;
+      }
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it('answers a stale base with CONFLICT and the live text to merge into', async () => {
+      await ok(client, 'update_document', { id, text: 'theirs', baseVersion: 1 });
+      const before = await snapshot();
+      const stale = await call(client, 'update_document', { id, text: 'mine', baseVersion: 1 });
+      expect(stale.isError).toBe(true);
+      expect(JSON.parse(stale.text)).toMatchObject({
+        code: ErrorCode.Conflict,
+        message: expect.stringContaining('baseVersion 2'),
+        document: { id, liveVersion: 2 },
+      });
+      expect(stale.more).toEqual([{ type: 'text', text: 'theirs' }]);
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it('refuses an update made from a version the owner has gone back from', async () => {
+      await ok(client, 'update_document', { id, text: 'rewritten', baseVersion: 1 });
+      const [first] = (await snapshot()).versions;
+      await app.expectOk('mutation ($id: UUID!) { setLiveVersion(id: $id) { id } }', { id: first.id });
+      const before = await snapshot();
+
+      const stale = await call(client, 'update_document', { id, text: 'more', baseVersion: 2 });
+
+      expect(JSON.parse(stale.text)).toMatchObject({ code: ErrorCode.Conflict, document: { id, liveVersion: 1 } });
+      expect(stale.more).toEqual([{ type: 'text', text: page }]);
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it('answers a stale base with a note when the live text is too large to send', async () => {
+      await ok(client, 'update_document', { id, text: 'x'.repeat(MCP_DEFAULTS.inlineTextBytes + 1), baseVersion: 1 });
+      const stale = await call(client, 'update_document', { id, text: 'mine', baseVersion: 1 });
+      expect(JSON.parse(stale.text)).toMatchObject({
+        code: ErrorCode.Conflict,
+        document: { liveVersion: 2 },
+        note: expect.stringMatching(/past the 256 KiB/),
+      });
+      expect(stale.more).toEqual([]);
+    });
+
+    it('lets one of two racing updates win, and gives the other the winner’s text', async () => {
+      const { upload } = artifacts;
+      const winner = await connect(SLUG.writable);
+      // The second update runs whole while the first one's bytes are on their way.
+      const spy = vi.spyOn(artifacts, 'upload').mockImplementationOnce(async (...args) => {
+        await upload(...args);
+        await ok(winner, 'update_document', { id, text: 'winner', baseVersion: 1 });
+      });
+      const lost = await call(client, 'update_document', { id, text: 'loser', baseVersion: 1 });
+      spy.mockRestore();
+
+      expect(lost.isError).toBe(true);
+      expect(JSON.parse(lost.text)).toMatchObject({ code: ErrorCode.Conflict });
+      expect(lost.more).toEqual([{ type: 'text', text: 'winner' }]);
+      expect(await liveText()).toBe('winner');
+      const versions = await expectLiveVersionCopied(db, id);
+      expect(versions).toHaveLength(2);
+      const stored = [...artifacts.objects.values()].map(({ body }) => body.toString('utf8'));
+      expect(stored).not.toContain('loser');
+
+      const [, live] = versions;
+      await ok(client, 'update_document', { id, text: 'merged', baseVersion: live.number });
+      expect(await liveText()).toBe('merged');
+    });
+
+    it('removes what it stored when the document is deleted meanwhile', async () => {
+      const { upload } = artifacts;
+      const spy = vi.spyOn(artifacts, 'upload').mockImplementationOnce(async (...args) => {
+        await upload(...args);
+        await db.delete(documents).where(eq(documents.id, id));
+      });
+      const { keys } = await snapshot();
+      const answer = await call(client, 'update_document', { id, text: 'late', baseVersion: 1 });
+      spy.mockRestore();
+      expect(answer).toMatchObject({ isError: true, text: NO_SUCH_DOCUMENT });
+      expect([...artifacts.objects.keys()].sort()).toEqual(keys);
+    });
+
+    it('goes live when the document is re-keyed before its bytes arrive', async () => {
+      const { upload } = artifacts;
+      const { row } = await snapshot();
+      vi.spyOn(artifacts, 'upload').mockImplementationOnce(async (...args) => {
+        await app.expectOk(REKEY, { id });
+        await upload(...args);
+      });
+
+      await ok(client, 'update_document', { id, text: 'after the re-key', baseVersion: 1 });
+
+      expect(await liveText()).toBe('after the re-key');
+      expect(artifacts.objects.has(row.objectKey)).toBe(false);
+      await expectLiveVersionCopied(db, id);
+    });
+
+    it('leaves nothing of a losing update whose version was re-keyed', async () => {
+      const { upload } = artifacts;
+      vi.spyOn(artifacts, 'upload').mockImplementationOnce(async (...args) => {
+        await upload(...args);
+        await ok(client, 'update_document', { id, text: 'winner', baseVersion: 1 });
+        await app.expectOk(REKEY, { id });
+      });
+
+      const lost = await call(client, 'update_document', { id, text: 'loser', baseVersion: 1 });
+
+      expect(JSON.parse(lost.text)).toMatchObject({ code: ErrorCode.Conflict });
+      const versions = await listVersions(db, id);
+      expect(versions).toHaveLength(2);
+      const stored = [...artifacts.objects.values()].map(({ body }) => body.toString('utf8'));
+      expect(stored).not.toContain('loser');
+    });
+
+    it('leaves nothing behind when it goes live while the document is being deleted', async () => {
+      const { delete: remove } = artifacts;
+      const { row, keys } = await snapshot();
+      vi.spyOn(artifacts, 'delete').mockImplementationOnce(async (asked) => {
+        await ok(client, 'update_document', { id, text: 'too late', baseVersion: 1 });
+        await remove(asked);
+      });
+
+      expect(await app.expectOk(DELETE, { id })).toEqual({ deleteDocument: true });
+
+      expect(await listVersions(db, id)).toEqual([]);
+      expect([...artifacts.objects.keys()].sort()).toEqual(keys.filter((key) => key !== row.objectKey));
+    });
+
+    it('leaves nothing behind when it is re-keyed while the document is being deleted', async () => {
+      const { delete: remove } = artifacts;
+      const { row, keys } = await snapshot();
+      vi.spyOn(artifacts, 'delete').mockImplementationOnce(async (asked) => {
+        await app.expectOk(REKEY, { id });
+        await remove(asked);
+      });
+
+      expect(await app.expectOk(DELETE, { id })).toEqual({ deleteDocument: true });
+
+      expect(await listVersions(db, id)).toEqual([]);
+      expect([...artifacts.objects.keys()].sort()).toEqual(keys.filter((key) => key !== row.objectKey));
+    });
+
+    it('counts what an earlier pass deleted when the bucket refuses a version that went live meanwhile', async () => {
+      const { delete: remove } = artifacts;
+      vi.spyOn(artifacts, 'delete')
+        .mockImplementationOnce(async (asked) => {
+          await ok(client, 'update_document', { id, text: 'still here', baseVersion: 1 });
+          await remove(asked);
+        })
+        .mockRejectedValueOnce(Object.assign(new Error('refused'), { name: 'SlowDown' }));
+
+      const { code, message } = await app.expectError(DELETE, { id });
+
+      expect(code).toBe(ErrorCode.StorageError);
+      expect(message).toMatch(/SlowDown.*Only 1 of its older versions/);
+      expect(await liveText()).toBe('still here');
     });
   });
 

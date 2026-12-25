@@ -381,6 +381,12 @@ document is pending. Rules that are easy to break:
   the document's columns and need no join.
 - **Every document gets its version 1 as it is made**, through `insertDocuments`.
   Never insert into `documents` directly; tests use `insertDocument` in `helpers.ts`.
+- **A document's row is deleted only while every version it has is at a key already
+  deleted** (`deleteEmptiedDocument`): an update can go live, or a re-key can move a
+  version, while `documents/delete.ts` deletes the objects.
+- **`setLiveVersion` (`documents/rollback.ts`) moves the pointer and nothing else**, through
+  `makeVersionLive`. It asks the bucket for the version's file first: a version's row can
+  have none ([traps](_agents/traps.md#a-versions-row-can-have-no-object)).
 - **What acts on a document's objects acts on every version's**: a re-key, a
   delete, a link's state and the keys a scan passes over. A move takes only a
   document with one version, CONFLICT otherwise.
@@ -427,7 +433,7 @@ the bucket, not this database, decides whether one opens.**
   delete the old links still work, so the move is undone (row back to the old
   key, copy deleted) and STORAGE_ERROR says so: a link shown as
   revoked must really be dead. Every version is re-keyed this way, one at a time, the live one
-  first; when a later one fails, the message says some links were already revoked. A scanned file leaves the owner's key for an
+  first, passing over one that isn't live and has nothing at its key; when a later one fails, the message says some links were already revoked. A scanned file leaves the owner's key for an
   app-made one, and the confirm says so. Copies past `COPY_DEFAULTS.maxSingleCopyBytes`
   go in parts ([constraints](_agents/constraints.md#fixed)).
 - Rotating a bucket's access key kills every link signed with it; the bucket
@@ -486,7 +492,7 @@ to break:
 - **The key first, then the bucket** ([security](_agents/security.md#trust-boundaries)). The key the
   kit's gate (`createMcpGate`, secure mode, no announcing) resolved rides on the
   request (`mcpCaller`), so the route reads it instead of checking it twice.
-- **One scope rule.** Every document an MCP tool reads goes through `inBucket` in
+- **One scope rule.** Every document or version an MCP tool reads goes through `inBucket` in
   `mcp/access.ts`. A document elsewhere answers the same `NO_SUCH_DOCUMENT` as a
   missing one. Add a query there, never beside it.
 - **Every tool re-reads the bucket row** (`currentBucket`), so switching MCP off
@@ -504,6 +510,17 @@ to break:
   ([traps](_agents/traps.md#the-presigner-leaves-upload-headers-unsigned)). `complete_upload` heads the
   object, refuses (and removes) a size mismatch, hashes it once and calls
   `markReady`; on a ready document it answers it again.
+- **An update is a new version, and goes live only over the one it was made from**
+  (`mcp/updates.ts`). `claimVersion` adds the row, which holds the key, before the PUT;
+  `makeVersionLive` switches the document after it. Both take the document as it was read
+  and refuse once its live version or bucket has changed. Discarding a version drops its
+  row before its object: the foreign key refuses a live one, so its bytes are never deleted.
+  The object is at the key the dropped row held, which a re-key may have changed since the claim.
+- **`liveVersion` goes by the row whose bytes are answered** (`bucketVersionNumbers`), never
+  by what is live now: a newer number beside older text would let an agent overwrite a
+  change it never saw. So `get_document` with the `version` of one that isn't live answers
+  `version` and no `liveVersion`. A stale `baseVersion` is an `isError` result with `code: CONFLICT`
+  and the live text.
 - **Tags are named, not picked.** `upload_document` and `create_upload` take
   `tags`, and `tag_document` (a write tool) `add` and `remove`, all by name,
   matched ignoring case; a name the owner has no tag for is made
@@ -580,7 +597,8 @@ document and carries the owner's `user_id` like every table, so both have a
 `/api/documents/:id/content` is served from the app's own origin, so an uploaded
 file could otherwise run script as the app. `GET` takes a `?t=` from
 `Document.contentUrl` because `<img>`, `<iframe>` and `<video>` cannot send
-headers. What each method accepts and which headers every response carries are in
+headers. `?version=<n>` asks for another version than the live one, and the token
+is signed for that version's key. What each method accepts and which headers every response carries are in
 [security](_agents/security.md#trust-boundaries).
 
 **The bucket tree starts collapsed and stays the owner's.** `bucket-tree` passes

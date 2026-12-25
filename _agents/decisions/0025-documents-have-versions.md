@@ -34,8 +34,12 @@ transaction (`server/src/documents/versions.ts`).
   and scanned files' keys, stay as they are until a re-key or a move.
 - **A raw link belongs to the version it was signed for.** It is revoked once no version of
   its document is at its key, so making another version live revokes nothing.
+- **Going back moves only the live pointer** and the copy on the document's row. No version is
+  added and no bytes are copied, so the owner can go forward again. A version whose file is
+  not in the bucket can't be made live, and only the owner goes back: MCP has no tool for it.
 - **"Revoke all links" re-keys every version,** one at a time, the live one first. When a
-  later one fails, the error says some links were already revoked.
+  later one fails, the error says some links were already revoked. A version that isn't live
+  and has no object is passed over: only a live version is ever linked to.
 - **Deleting a document deletes every version's object,** the live one last.
 - **A document with more than one version cannot be moved** to another bucket: a move's row
   names one object.
@@ -47,4 +51,6 @@ transaction (`server/src/documents/versions.ts`).
   too.
 * Bad, because the migration is one-way: an older image run afterwards adds documents with
   no version.
-* Revisit the move rule before a document can get a second version in the app or over MCP.
+* Bad, because a document an agent has updated over MCP can't be moved to another bucket.
+  The owner kept the rule when `update_document` was added (2026-12-24); moving every
+  version is work of its own.

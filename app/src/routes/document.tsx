@@ -1,15 +1,16 @@
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { graphql } from '@/__generated__';
 import { ConfirmButton } from '@/components/confirm-button';
 import { FolderInput } from '@/components/domain/app-icons';
 import { DocumentDetailsCard } from '@/components/domain/document-details-card';
 import { DocumentMoveStatus } from '@/components/domain/document-move-status';
-import { DocumentPreviewCard } from '@/components/domain/document-preview-card';
 import { DocumentShareLinks } from '@/components/domain/document-share-links';
 import { DocumentTagsCard } from '@/components/domain/document-tags-card';
+import { DocumentVersionPreview } from '@/components/domain/document-version-preview';
+import { DocumentVersions } from '@/components/domain/document-versions';
 import { MoveDocumentDialog } from '@/components/domain/move-document-dialog';
 import { RenameDocumentDialog } from '@/components/domain/rename-document-dialog';
 import { LoadState } from '@/components/load-state';
@@ -24,7 +25,7 @@ import { joinStats } from '@/lib/format';
 import { LIBRARY_QUERIES } from '@/lib/library';
 import { FULL_WIDTH_BODY } from '@/lib/page';
 import { queryLike } from '@/lib/query';
-import { ROUTES } from '@/lib/routes';
+import { ROUTES, VERSION_PARAM } from '@/lib/routes';
 import { SHARE_LINK_QUERIES } from '@/lib/share-links';
 
 const DocumentDetail = graphql(`
@@ -102,13 +103,15 @@ function isNotFound(error: unknown): boolean {
 }
 
 /**
- * One document: its preview, its tags, its share links, its details, and Rename, Move, Download and Delete in the header. A
- * document that is not there, or not the owner's, is a not-found page rather than an error.
+ * One document: its preview, its versions, its tags, its share links, its details, and Rename, Move, Download and Delete
+ * in the header. A document that is not there, or not the owner's, is a not-found page rather than an error.
  *
  * @returns The document page.
  */
 export function DocumentRoute() {
   const { id = '' } = useParams();
+  const [params] = useSearchParams();
+  const shownVersion = Number(params.get(VERSION_PARAM));
   const result = useQuery(DocumentDetail, { variables: { id } });
   const client = useApolloClient();
   const navigate = useNavigate();
@@ -216,7 +219,7 @@ export function DocumentRoute() {
               label="Download"
               filename={document.filename}
               disabled={isReady === false}
-              href={() => fetchContentUrl(client, document.id, true)}
+              href={() => fetchContentUrl(client, document.id, { download: true })}
               onError={(error) => setFailure({ title: 'Could not download it', message: describeError(error) })}
             />
             <ConfirmButton
@@ -239,14 +242,16 @@ export function DocumentRoute() {
               <DocumentMoveStatus move={move} size={document.size} onDismiss={() => void dismiss(document.id)} />
             )}
             {isReady ? (
-              // Keyed by the object, so a re-key asks for a preview URL signed for the new key.
-              <DocumentPreviewCard key={document.objectKey} document={document} />
+              <DocumentVersionPreview document={document} number={shownVersion} />
             ) : (
               <Alert
                 variant="warning"
                 title="This upload has not finished"
                 description="Its bytes have not all reached the bucket. Upload the file again if it does not finish."
               />
+            )}
+            {isReady && (
+              <DocumentVersions documentId={document.id} filename={document.filename} shownNumber={shownVersion} />
             )}
             <DocumentTagsCard document={document} />
             <DocumentShareLinks document={document} />

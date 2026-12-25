@@ -18,6 +18,7 @@ import {
   createUser,
   insertBucket,
   insertDocument,
+  insertLiveVersion,
   listen,
   portOf,
   resetTestDb,
@@ -31,6 +32,9 @@ import type { MemoryStorage } from '../memory-storage.ts';
 
 const PAGE = Buffer.from('<!doctype html><h1>Quarterly report</h1>');
 const PAGE_SHA256 = createHash('sha256').update(PAGE).digest('hex');
+const UPDATED = Buffer.from('<!doctype html><h1>Quarterly report, corrected</h1>');
+const UPDATED_SHA256 = createHash('sha256').update(UPDATED).digest('hex');
+const SET_LIVE = 'mutation ($id: UUID!) { setLiveVersion(id: $id) { id } }';
 const ETAG = `"${PAGE_SHA256}"`;
 const OTHER_ETAG = `"${'0'.repeat(PAGE_SHA256.length)}"`;
 /** The policy of a document whose owner never changed the CDN list. */
@@ -114,6 +118,22 @@ describe('GET /a/:id', () => {
       'cross-origin-resource-policy': 'cross-origin',
       etag: ETAG,
     });
+  });
+
+  it('sends the earlier version once the owner goes back to it', async () => {
+    const document = await page();
+    const { objectKey } = await insertLiveVersion(db, document, { size: UPDATED.length, sha256: UPDATED_SHA256 });
+    bucket.objects.set(objectKey, { body: UPDATED, contentType: document.contentType });
+    const updatedEtag = `"${UPDATED_SHA256}"`;
+    expect((await open(document.id)).headers.get('etag')).toBe(updatedEtag);
+
+    await createClient(db, owner, deps).expectOk(SET_LIVE, { id: document.liveVersionId });
+
+    // The reader still holds the newer version, which is not the current one any more.
+    const response = await open(document.id, { 'if-none-match': updatedEtag });
+    expect(response.status).toBe(HttpStatus.Ok);
+    expect(response.headers.get('etag')).toBe(ETAG);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(PAGE);
   });
 
   describe('sends the sandbox, nosniff and no-referrer', () => {

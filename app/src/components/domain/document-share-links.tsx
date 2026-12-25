@@ -39,6 +39,10 @@ const RekeyDocument = graphql(`
     rekeyDocument(id: $id) {
       id
       objectKey
+      versions {
+        id
+        objectKey
+      }
     }
   }
 `);

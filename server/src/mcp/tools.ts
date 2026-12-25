@@ -2,6 +2,7 @@ import { buffer } from 'node:stream/consumers';
 import {
   type Bucket,
   type Document,
+  type DocumentVersion,
   ShareLinkCreator,
   ShareLinkPermission,
 } from '@cubicecho/s3-artifacts-mcp-db/schema';
@@ -10,8 +11,9 @@ import { z } from 'zod';
 import { describeBytes } from '../app-settings/app-settings.ts';
 import type { Context } from '../core/context.ts';
 import { DOCUMENT_DEFAULTS, MCP_DEFAULTS, SHARE_LINK_DEFAULTS, TAG_DEFAULTS } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { ErrorCode, errorMessage } from '../core/errors.ts';
 import { bucketStorageFor } from '../documents/bucket-storage.ts';
+import { asVersion, versionNumberSchema } from '../documents/versions.ts';
 import { type CreatedShareLink, createShareLink } from '../share-links/create.ts';
 import { expiryHoursSchema } from '../share-links/expiry.ts';
 import { parseTagNames } from '../tags/names.ts';
@@ -19,13 +21,17 @@ import { tagByName } from '../tags/tagging.ts';
 import {
   bucketDocumentTags,
   bucketTagCounts,
+  bucketVersion,
+  bucketVersionNumbers,
   currentBucket,
   listBucketDocuments,
+  listBucketVersions,
   readyBucketDocument,
   requireWritable,
   TagMatch,
 } from './access.ts';
 import { isInlineBinary, isTextLike } from './content-types.ts';
+import { StaleVersionError, updateText } from './updates.ts';
 import { completeUpload, FILE_PLACEHOLDER, startUpload, uploadText } from './uploads.ts';
 
 // The tools one bucket's endpoint offers. The read tools are always there; the write tools only when the bucket is
@@ -36,7 +42,7 @@ import { completeUpload, FILE_PLACEHOLDER, startUpload, uploadText } from './upl
 /** The name the MCP server gives for itself. */
 export const MCP_SERVER_NAME = 's3-artifacts-mcp';
 /** The tools every endpoint offers. */
-export const READ_TOOLS = ['list_documents', 'get_document', 'list_tags'] as const;
+export const READ_TOOLS = ['list_documents', 'get_document', 'list_versions', 'list_tags'] as const;
 /** The tools a writable bucket's endpoint offers as well. */
 export const WRITE_TOOLS = [
   'upload_document',
@@ -44,21 +50,27 @@ export const WRITE_TOOLS = [
   'complete_upload',
   'create_share_link',
   'tag_document',
+  'update_document',
 ] as const;
 /** Spaces a JSON result is indented by, so an agent and a person can both read it. */
 const JSON_INDENT = 2;
 /** Where an embedded resource says it came from. */
 const RESOURCE_SCHEME = 's3a:';
 
-const { pageSize, inlineTextBytes, inlineBinaryBytes, inlineUploadBytes, uploadUrlTtlMinutes } = MCP_DEFAULTS;
+const { pageSize, inlineTextBytes, inlineBinaryBytes, inlineUploadBytes, maxEditsPerUpdate, uploadUrlTtlMinutes } =
+  MCP_DEFAULTS;
 const { maxExpiryHours, labelMaxLength } = SHARE_LINK_DEFAULTS;
-const { filenameMaxLength, contentTypeMaxLength } = DOCUMENT_DEFAULTS;
+const { filenameMaxLength, contentTypeMaxLength, versionLabelMaxLength } = DOCUMENT_DEFAULTS;
 const { nameMaxLength, maxTagsPerCall } = TAG_DEFAULTS;
 
 /** What a share link is, for a tool description. */
 const LINK_NATURE = 'The link opens straight from the bucket with no sign-in, and cannot be revoked before it expires.';
 /** What every write tool that makes a link says: how the agent hands the result on. */
 const HAND_OVER = `Give the user \`shareLink.url\` and say when it stops working (\`shareLink.expiresAt\`). ${LINK_NATURE}`;
+
+/** What `get_document` says beside a version that isn't the live one. */
+const NOT_LIVE_NOTE =
+  'This is not the live version. Before an update, read the document without `version` and start from that.';
 
 /** What the tools are handed: the call's context, as the key's owner, and the endpoint's bucket. */
 export interface McpDeps {
@@ -77,6 +89,8 @@ type ContentBlock = CallToolResult['content'][number];
 interface ToolAnswer {
   data: Record<string, unknown>;
   more?: ContentBlock[];
+  /** Set on a refusal whose data the model acts on. */
+  isError?: boolean;
 }
 
 /** The share link to make along with an upload. Anything left out takes the owner's default. */
@@ -109,9 +123,14 @@ type ShareLinkView = Record<string, unknown>;
  *
  * @param document - The row.
  * @param tags - The names of its tags.
- * @returns Its id, names, type, size, hash, when it was added and its tags.
+ * @param liveVersion - The number of the version it serves.
+ * @returns Its id, names, type, size, hash, when it was added, its live version's number and its tags.
  */
-function documentView(document: Document, tags: readonly string[]): Record<string, unknown> {
+function documentView(
+  document: Document,
+  tags: readonly string[],
+  liveVersion: number | undefined,
+): Record<string, unknown> {
   return {
     id: document.id,
     title: document.title,
@@ -120,8 +139,20 @@ function documentView(document: Document, tags: readonly string[]): Record<strin
     size: document.size,
     sha256: document.sha256,
     createdAt: document.createdAt.toISOString(),
+    liveVersion,
     tags,
   };
+}
+
+/**
+ * A version of a document as a tool shows it.
+ *
+ * @param version - The row.
+ * @returns Its number, label, who added it and when, and its type, size and hash.
+ */
+function versionView(version: DocumentVersion): Record<string, unknown> {
+  const { number, label, createdBy, createdAt, contentType, size, sha256 } = version;
+  return { number, label, createdBy, createdAt: createdAt.toISOString(), contentType, size, sha256 };
 }
 
 /**
@@ -143,8 +174,9 @@ function shareLinkView({ row, url }: CreatedShareLink): ShareLinkView {
  */
 async function run(body: () => Promise<ToolAnswer>): Promise<CallToolResult> {
   try {
-    const { data, more = [] } = await body();
+    const { data, more = [], isError = false } = await body();
     return {
+      ...(isError ? { isError } : {}),
       content: [{ type: 'text', text: JSON.stringify(data, null, JSON_INDENT) }, ...more],
       structuredContent: data,
     };
@@ -162,13 +194,14 @@ async function run(body: () => Promise<ToolAnswer>): Promise<CallToolResult> {
 export function instructionsFor(bucket: Bucket): string {
   const reach = `Files in the owner's bucket "${bucket.name}". Only this bucket is reachable here.`;
   if (bucket.mcpWritable === false) {
-    return `${reach} It is shared read-only: list_documents, get_document and list_tags read it.`;
+    return `${reach} It is shared read-only: list_documents, get_document, list_versions and list_tags read it.`;
   }
   return (
     `${reach} To hand the user a file you made, store it here and give them a share link. ` +
     'Text you wrote yourself (markdown, HTML, CSV, JSON, code): upload_document with `share`. ' +
     'A file on disk (PDF, image, archive): create_upload, run the curl command it gives, then complete_upload with ' +
-    `\`share\`. Either upload takes \`tags\`, by name, to file it; list_tags names the ones in use. ${HAND_OVER}`
+    `\`share\`. Either upload takes \`tags\`, by name, to file it; list_tags names the ones in use. ` +
+    `To change a text document already here, update_document. Its permanent URL stays the same; a share link keeps the old text. ${HAND_OVER}`
   );
 }
 
@@ -188,10 +221,24 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     requireWritable(now);
     return now;
   };
-  /** A document as a tool shows it, with its tags as they are now. */
+  /** Documents as a tool shows them, with their tags as they are now. */
+  const viewAll = async (now: Bucket, rows: readonly Document[]): Promise<Record<string, unknown>[]> => {
+    const ids = rows.map(({ id }) => id);
+    const [tags, numbers] = await Promise.all([
+      bucketDocumentTags(ctx.db, now, ids),
+      bucketVersionNumbers(ctx.db, now, rows),
+    ]);
+    return rows.map((row) => documentView(row, tags.get(row.id) ?? [], numbers.get(row.liveVersionId ?? '')));
+  };
+  /** One document as a tool shows it. */
   const view = async (now: Bucket, document: Document): Promise<Record<string, unknown>> => {
-    const tags = await bucketDocumentTags(ctx.db, now, [document.id]);
-    return documentView(document, tags.get(document.id) ?? []);
+    const [shown] = await viewAll(now, [document]);
+    return shown;
+  };
+  /** A document's bytes. */
+  const readBytes = async (now: Bucket, document: Document): Promise<Buffer> => {
+    const storage = await bucketStorageFor(ctx, now.id);
+    return buffer(await storage.getStream(document.objectKey));
   };
   /** Puts the tags an upload named on its new document. */
   const tagNew = async (document: Document, names: readonly string[]): Promise<void> => {
@@ -211,11 +258,22 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     return { shareLink: shareLinkView(link) };
   };
 
+  /** The answer to an update made from a version that is not live: the live one, for the agent to merge into. */
+  const conflictAnswer = async (now: Bucket, error: StaleVersionError): Promise<ToolAnswer> => {
+    const { document, message } = error;
+    const data = { code: ErrorCode.Conflict, message, document: await view(now, document) };
+    const isTooLargeToInline = document.size > inlineTextBytes;
+    if (isTooLargeToInline) {
+      return { isError: true, data: { ...data, note: tooLargeNote(document) } };
+    }
+    return { isError: true, data, more: [{ type: 'text', text: (await readBytes(now, document)).toString('utf8') }] };
+  };
+
   server.registerTool(
     'list_documents',
     {
       title: 'List documents',
-      description: `The documents in this bucket, newest first, ${pageSize} at most a call: id, title, filename, type, size, when each was added and its tags. When there are more, \`nextCursor\` is set: pass it as \`cursor\` for the next page.`,
+      description: `The documents in this bucket, newest first, ${pageSize} at most a call: id, title, filename, type, size, when each was added, its live version's number (\`liveVersion\`) and its tags. When there are more, \`nextCursor\` is set: pass it as \`cursor\` for the next page.`,
       inputSchema: z.object({
         title: z.string().trim().min(1).optional().describe('Only titles containing this, ignoring case'),
         contentType: z
@@ -240,13 +298,7 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
       run(async () => {
         const now = await reread();
         const page = await listBucketDocuments(ctx.db, now, { ...args, tags: parseTagNames(args.tags ?? []) });
-        const tags = await bucketDocumentTags(
-          ctx.db,
-          now,
-          page.documents.map((document) => document.id),
-        );
-        const listed = page.documents.map((document) => documentView(document, tags.get(document.id) ?? []));
-        return { data: { documents: listed, nextCursor: page.nextCursor } };
+        return { data: { documents: await viewAll(now, page.documents), nextCursor: page.nextCursor } };
       }),
   );
 
@@ -254,28 +306,71 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
     'get_document',
     {
       title: 'Read a document',
-      description: `One document's details, then its content: text up to ${describeBytes(inlineTextBytes)} as text, an image or PDF up to ${describeBytes(inlineBinaryBytes)} as an embedded resource. Anything larger or of another type comes back as its details and a note.`,
-      inputSchema: z.object({ id: z.string().describe('The document id, from list_documents') }),
+      description: `One document's details, then its content: text up to ${describeBytes(inlineTextBytes)} as text, an image or PDF up to ${describeBytes(inlineBinaryBytes)} as an embedded resource. Anything larger or of another type comes back as its details and a note. It reads the live version unless \`version\` names another; list_versions names them.`,
+      inputSchema: z.object({
+        id: z.string().describe('The document id, from list_documents'),
+        version: versionNumberSchema
+          .optional()
+          .describe("A version's number, from list_versions, to read that one. Leave it out before an update"),
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ id }) =>
+    ({ id, version: number }) =>
+      run(async () => {
+        const now = await reread();
+        const live = await readyBucketDocument(ctx.db, now, id);
+        const version = number === undefined ? null : await bucketVersion(ctx.db, now, live.id, number);
+        const isLive = version === null || version.id === live.liveVersionId;
+        const document = isLive ? live : asVersion(live, version);
+        const shown = await view(now, document);
+        // `version` in place of `liveVersion`, which beside an older text would pass for an update's `baseVersion`.
+        const details = isLive ? shown : { ...shown, liveVersion: undefined, version: version.number };
+        const notes = isLive ? [] : [NOT_LIVE_NOTE];
+        const answer = (more?: ContentBlock[]): ToolAnswer => {
+          const hasNoNotes = notes.length === 0;
+          const note = hasNoNotes ? {} : { note: notes.join(' ') };
+          return { data: { document: details, ...note }, more };
+        };
+        const isText = isTextLike(document.contentType) && document.size <= inlineTextBytes;
+        const isBinary = isInlineBinary(document.contentType) && document.size <= inlineBinaryBytes;
+        const isDetailsOnly = !isText && !isBinary;
+        if (isDetailsOnly) {
+          notes.push(tooLargeNote(document));
+          return answer();
+        }
+        const bytes = await readBytes(now, document);
+        if (isText) {
+          return answer([{ type: 'text', text: bytes.toString('utf8') }]);
+        }
+        const query = isLive ? '' : `?version=${version.number}`;
+        const uri = `${RESOURCE_SCHEME}//${now.slug}/${document.id}${query}`;
+        const resource = { uri, mimeType: document.contentType, blob: bytes.toString('base64') };
+        return answer([{ type: 'resource', resource }]);
+      }),
+  );
+
+  server.registerTool(
+    'list_versions',
+    {
+      title: "List a document's versions",
+      description: `The versions of a document in this bucket, newest first, ${pageSize} at most a call: each one's number, label, who added it (\`owner\` or \`mcp\`), when, type and size. \`liveVersion\` is the number of the one it serves, which is not always the newest: the owner can go back to an earlier one. Read one with get_document and its \`version\`. When there are more, \`nextCursor\` is set: pass it as \`cursor\` for the next page.`,
+      inputSchema: z.object({
+        id: z.string().describe('The document id, from list_documents'),
+        limit: z.number().int().min(1).max(pageSize).default(pageSize),
+        cursor: versionNumberSchema.optional().describe('`nextCursor` from the page before'),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ id, ...page }) =>
       run(async () => {
         const now = await reread();
         const document = await readyBucketDocument(ctx.db, now, id);
-        const details = await view(now, document);
-        const isText = isTextLike(document.contentType) && document.size <= inlineTextBytes;
-        const isBinary = isInlineBinary(document.contentType) && document.size <= inlineBinaryBytes;
-        if (isText === false && isBinary === false) {
-          return { data: { document: details, note: tooLargeNote(document) } };
-        }
-        const storage = await bucketStorageFor(ctx, now.id);
-        const bytes = await buffer(await storage.getStream(document.objectKey));
-        if (isText) {
-          return { data: { document: details }, more: [{ type: 'text', text: bytes.toString('utf8') }] };
-        }
-        const uri = `${RESOURCE_SCHEME}//${now.slug}/${document.id}`;
-        const resource = { uri, mimeType: document.contentType, blob: bytes.toString('base64') };
-        return { data: { document: details }, more: [{ type: 'resource', resource }] };
+        const [numbers, { versions, nextCursor }] = await Promise.all([
+          bucketVersionNumbers(ctx.db, now, [document]),
+          listBucketVersions(ctx.db, now, document.id, page),
+        ]);
+        const liveVersion = numbers.get(document.liveVersionId ?? '');
+        return { data: { liveVersion, versions: versions.map(versionView), nextCursor } };
       }),
   );
 
@@ -413,6 +508,50 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
         const document = await readyBucketDocument(ctx.db, now, id);
         await tagByName(ctx.db, userId, document.id, names);
         return { data: { document: await view(now, document) } };
+      }),
+  );
+
+  server.registerTool(
+    'update_document',
+    {
+      title: 'Update a text document',
+      description: `Changes a text document in this bucket in place: the new text becomes its live version, and its id and permanent URL stay the same. Pass \`edits\` to change parts of it, or \`text\` to replace all of it, up to ${describeBytes(inlineUploadBytes)} of UTF-8. \`baseVersion\` is the \`liveVersion\` you read it at. If another version has gone live since, nothing is changed and the answer has code ${ErrorCode.Conflict} and the live text: merge your change into it and call again with its \`liveVersion\`. A share link made earlier keeps opening the version it was made for.`,
+      inputSchema: z.object({
+        id: z.string().describe('The document id, from list_documents'),
+        baseVersion: z.number().int().positive().describe('The `liveVersion` your change was made from'),
+        text: z.string().optional().describe('The whole new text. Leave it out when you pass `edits`'),
+        edits: z
+          .array(
+            z.object({
+              old_str: z.string().min(1).describe('Text to replace, exactly as it is, found in one place only'),
+              new_str: z.string().describe('What goes there instead. Empty removes it'),
+            }),
+          )
+          .min(1)
+          .max(maxEditsPerUpdate)
+          .optional()
+          .describe('Replacements, applied in order, each to what the ones before it left. All are made, or none'),
+        label: z
+          .string()
+          .trim()
+          .min(1)
+          .max(versionLabelMaxLength)
+          .optional()
+          .describe('A short note on what changed, kept with the version'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ id, ...update }) =>
+      run(async () => {
+        const now = await writable();
+        try {
+          return { data: { document: await view(now, await updateText(ctx, now, id, update)) } };
+        } catch (error) {
+          if (error instanceof StaleVersionError) {
+            return conflictAnswer(now, error);
+          }
+          throw error;
+        }
       }),
   );
 }

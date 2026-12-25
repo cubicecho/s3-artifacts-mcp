@@ -86,7 +86,7 @@ function BucketMcpSection({ bucket, origin, saving, onChange }: BucketMcpSection
           />
           <SettingRow
             title="Writable"
-            description="The agent may also upload files to it and make share links, which open for anyone holding them until they expire."
+            description="The agent may also upload files to it, change any text document in it, yours included, and make share links, which open for anyone holding them until they expire."
             actionSlot={({ titleId, descriptionId }) => (
               <Switch
                 aria-labelledby={titleId}

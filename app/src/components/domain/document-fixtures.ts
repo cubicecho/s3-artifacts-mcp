@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql';
-import type { DocumentMoveState, DocumentStatus } from '@/__generated__/graphql';
+import type { DocumentMoveState, DocumentStatus, DocumentVersionCreator } from '@/__generated__/graphql';
 import { BUCKET_PRESETS, type BucketFixture, MINIO_BUCKET, S3_BUCKET } from '@/components/domain/bucket-fixtures';
 import type { TagFixture } from '@/components/domain/tag-fixtures';
 import { clientId } from '@/lib/id';
@@ -18,6 +18,23 @@ export interface MoveFixture {
   state: DocumentMoveState;
   bytesCopied: number;
   error: string | null;
+}
+
+/** One version of a document, as `Document.versions` answers it, plus the bytes its content URL serves. */
+export interface VersionFixture {
+  id: string;
+  userId: string;
+  documentId: string;
+  number: number;
+  label: string | null;
+  objectKey: string;
+  size: number;
+  sha256: string | null;
+  contentType: string;
+  createdBy: DocumentVersionCreator;
+  createdAt: string;
+  /** What `contentUrl` answers for it. */
+  content: string;
 }
 
 /** A document as `documents` answers it, plus the bytes its content URL serves. */
@@ -40,6 +57,10 @@ export interface DocumentFixture {
   tags: TagFixture[];
   /** Its move to another bucket, or null. */
   move: MoveFixture | null;
+  /** Its versions, oldest first. Left out, it has the one it was made with. */
+  versions?: VersionFixture[];
+  /** The version it serves, when it has `versions`. */
+  liveVersionId?: string;
 }
 
 /** The owner every fixture belongs to. */
@@ -47,7 +68,7 @@ export const USER_ID = '9f0e1d2c-3b4a-4596-8877-665544332211';
 const SHA = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 /** A `data:` URL holding text, as a content URL for a text document. */
-function textUrl(contentType: string, text: string): string {
+export function textUrl(contentType: string, text: string): string {
   return `data:${contentType};charset=utf-8,${encodeURIComponent(text)}`;
 }
 
@@ -62,6 +83,8 @@ export const BROKEN_PICTURE = 'data:image/png;base64,AAAA';
 let made = 0;
 // The counter's digits in a made-up id, so `5a000012-…` is still a UUID's eight.
 const ID_DIGITS = 6;
+// A version's number is written into its id in hexadecimal.
+const ID_RADIX = 16;
 
 /**
  * A ready document in a bucket.
@@ -92,6 +115,67 @@ export function documentFixture(
     move: null,
     ...fields,
   };
+}
+
+/**
+ * A document's versions, oldest first.
+ *
+ * @param document - The document.
+ * @returns Those it was given, or its version 1, made of its own columns as they are now.
+ */
+function versionsOf(document: DocumentFixture): VersionFixture[] {
+  const { id, userId, objectKey, size, sha256, contentType, createdAt, content } = document;
+  const first: VersionFixture = {
+    // The document's id with its prefix changed, so it is stable and still a UUID.
+    id: id.replace(/^../, 'f1'),
+    userId,
+    documentId: id,
+    number: 1,
+    label: null,
+    objectKey,
+    size,
+    sha256,
+    contentType,
+    createdBy: 'owner',
+    createdAt,
+    content,
+  };
+  return document.versions ?? [first];
+}
+
+/**
+ * A document that has been updated: one version for each entry, numbered from 1.
+ *
+ * @param document - The document as it was made, whose columns its versions start from.
+ * @param versions - What sets each version apart, oldest first.
+ * @param live - The number of the version it serves.
+ * @returns The document, its own columns a copy of the live version's.
+ */
+export function withVersions(
+  document: DocumentFixture,
+  versions: readonly Partial<VersionFixture>[],
+  live: number = versions.length,
+): DocumentFixture {
+  const [first] = versionsOf(document);
+  const all = versions.map((fields, index) => {
+    const number = index + 1;
+    const prefix = `f${number.toString(ID_RADIX)}`.slice(-2).padStart(2, '0');
+    const id = document.id.replace(/^../, prefix);
+    return { ...first, id, number, objectKey: `${id}-v${number}-${document.filename}`, ...fields };
+  });
+  return serving({ ...document, versions: all }, all[live - 1]);
+}
+
+/**
+ * A document serving one of its versions.
+ *
+ * @param document - The document.
+ * @param version - The version to serve.
+ * @returns The document, its own columns a copy of the version's.
+ */
+function serving(document: DocumentFixture, version: VersionFixture): DocumentFixture {
+  const { id: liveVersionId, objectKey, size, sha256, contentType, content } = version;
+  return { ...document, liveVersionId, objectKey, size, sha256, contentType, content };
 }
 
 /** A PDF report. */
@@ -262,6 +346,10 @@ interface DocumentServerOptions {
   moveRefusal?: string;
   /** When set, a move fails with this message at the first poll after it starts, rather than finishing. */
   moveFailure?: string;
+  /** When set, `Document.versions` fails with this message. */
+  failVersions?: string;
+  /** When set, `setLiveVersion` refuses with this message. */
+  setLiveRefusal?: string;
   /** The owner's upload limit, which `appSettings` answers and `createDocumentUpload` holds files to. */
   uploadLimitBytes?: number;
   /** What `contentUrl` answers for a document, overriding its `content`, by how many times it was asked. */
@@ -298,9 +386,11 @@ export function documentServer(
   const documents = startDocuments.map((document) => ({ ...document }));
   const calls = {
     createDocumentUpload: [] as { bucketId: string; filename: string; contentType?: string | null; size: number }[],
-    contentUrl: [] as { id: string; download: boolean }[],
+    contentUrl: [] as { id: string; download: boolean; version?: number }[],
     sends: [] as string[],
     moveDocument: [] as { id: string; bucketId: string }[],
+    setLiveVersion: [] as string[],
+    labelVersion: [] as { id: string; label: string | null }[],
   };
   const attempts = new Map<string, number>();
 
@@ -310,6 +400,17 @@ export function documentServer(
       throw new GraphQLError('No such document', { extensions: { code: 'NOT_FOUND' } });
     }
     return document;
+  };
+
+  /** The document a version is one of, and the version. */
+  const findVersion = (id: string) => {
+    for (const document of documents) {
+      const version = versionsOf(document).find((entry) => entry.id === id);
+      if (version !== undefined) {
+        return { document, version };
+      }
+    }
+    throw new GraphQLError('Version not found.', { extensions: { code: 'NOT_FOUND' } });
   };
 
   const forget = (id: string) => {
@@ -379,17 +480,47 @@ export function documentServer(
     },
     Document: {
       bucket: (document: DocumentFixture) => buckets.find((bucket) => bucket.id === document.bucketId),
-      contentUrl: (document: DocumentFixture, args: { download?: boolean | null }) => {
+      // Newest first, as the app asks for them.
+      versions: (document: DocumentFixture) => {
+        if (options.failVersions) {
+          throw new Error(options.failVersions);
+        }
+        return versionsOf(document).toReversed();
+      },
+      liveVersion: (document: DocumentFixture) => {
+        const versions = versionsOf(document);
+        return versions.find((version) => version.id === document.liveVersionId) ?? versions[0];
+      },
+      contentUrl: (document: DocumentFixture, args: { download?: boolean | null; version?: number | null }) => {
         const download = args.download === true;
-        calls.contentUrl.push({ id: document.id, download });
+        const version = versionsOf(document).find((entry) => entry.number === args.version);
+        calls.contentUrl.push({ id: document.id, download, ...(version && { version: version.number }) });
         const asked = calls.contentUrl.filter((call) => call.id === document.id && call.download === download).length;
-        return options.contentUrl?.(document, asked, download) ?? document.content;
+        return options.contentUrl?.(document, asked, download) ?? version?.content ?? document.content;
       },
     },
     DocumentMove: {
       toBucket: (move: MoveFixture) => buckets.find((bucket) => bucket.id === move.toBucketId),
     },
     Mutation: {
+      setLiveVersion: (_parent: unknown, args: { id: string }) => {
+        calls.setLiveVersion.push(args.id);
+        if (options.setLiveRefusal) {
+          throw new GraphQLError(options.setLiveRefusal, { extensions: { code: 'CONFLICT' } });
+        }
+        const { document, version } = findVersion(args.id);
+        return Object.assign(document, serving(document, version));
+      },
+      labelVersion: (_parent: unknown, args: { id: string; label?: string | null }) => {
+        const isBlank = args.label === '';
+        const label = isBlank ? null : (args.label ?? null);
+        calls.labelVersion.push({ id: args.id, label });
+        const { document, version } = findVersion(args.id);
+        const labelled = { ...version, label };
+        // Replaced rather than changed in place: stories share the fixture's own objects.
+        document.versions = versionsOf(document).map((entry) => (entry.id === args.id ? labelled : entry));
+        return labelled;
+      },
       moveDocument: (_parent: unknown, args: { id: string; bucketId: string }) => {
         if (options.moveRefusal) {
           throw new GraphQLError(options.moveRefusal, { extensions: { code: 'CONFLICT' } });

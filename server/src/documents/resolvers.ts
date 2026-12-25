@@ -1,30 +1,32 @@
-import { DocumentVersionCreator, documents } from '@cubicecho/s3-artifacts-mcp-db/schema';
+import { DocumentVersionCreator, documents, documentVersions } from '@cubicecho/s3-artifacts-mcp-db/schema';
 import { resolveSelection } from '@vantreeseba/drizzle-graphql';
 import { and, eq } from 'drizzle-orm';
 import { assertObjectType, extendSchema, type GraphQLResolveInfo, type GraphQLSchema } from 'graphql';
 import type { Context } from '../core/context.ts';
-import { ErrorCode, errorMessage, withCode } from '../core/errors.ts';
+import { notFound } from '../core/errors.ts';
 import { parseOrThrow } from '../core/validation.ts';
 import { typeNames } from '../graphql/naming.ts';
 import { parentIdOf } from '../graphql/parent-id.ts';
-import { describeStorageError } from '../storage/storage.ts';
-import { bucketStorageFor } from './bucket-storage.ts';
 import { contentPath, signedContentUrl } from './content-url.ts';
 import { createPendingDocument, type DocumentUploadInput, titleSchema } from './create.ts';
+import { deleteDocument } from './delete.ts';
 import { dismissDocumentMove, moveDocument } from './move.ts';
 import { rekeyDocument } from './rekey.ts';
-import { ownDocument } from './rows.ts';
+import { setLiveVersion } from './rollback.ts';
+import { ownDocument, ownVersion, VERSION_NOT_FOUND } from './rows.ts';
 import { scanBucket } from './scan.ts';
 import { DOCUMENTS_SDL } from './sdl.ts';
-import { listVersions } from './versions.ts';
+import { asVersion, findVersion, versionLabelSchema } from './versions.ts';
 
-// The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting, and
-// re-keying to revoke its share links (rekey.ts). Reads are the generated
-// `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes travel through the
-// content routes (upload.ts, download.ts), never through GraphQL.
+// The owner's documents: starting an upload, scanning a bucket for files already in it, renaming, deleting
+// (delete.ts), re-keying to revoke its share links (rekey.ts), going back to an earlier version (rollback.ts), and
+// labelling one. Reads are the generated `documents` / `document` fields, scoped by owner in tenancy.ts. The bytes
+// travel through the content routes (upload.ts, download.ts), never through GraphQL.
 
 /** The table's key in the Drizzle schema, which `resolveSelection` names it by. */
 const DOCUMENTS_TABLE = 'documents';
+/** The versions table's key in the Drizzle schema. */
+const VERSIONS_TABLE = 'documentVersions';
 
 /** What `createDocumentUpload` resolves to, before `DocumentUpload.document` reads the row. */
 interface DocumentUploadResult {
@@ -65,12 +67,21 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
 
   documentFields.contentUrl.resolve = async (
     parent: { id?: unknown },
-    args: { download?: boolean | null },
+    args: { download?: boolean | null; version?: number | null },
     context: Context,
   ) => {
     // Read again rather than trusting the parent: the selection may not include the object key.
     const row = await ownDocument(context, parentIdOf(parent, 'Document.contentUrl'));
-    return signedContentUrl(context.secrets, row, args.download ?? false);
+    const download = args.download ?? false;
+    const number = args.version ?? undefined;
+    if (number === undefined) {
+      return signedContentUrl(context.secrets, row, { download });
+    }
+    const version = await findVersion(context.db, row.id, number);
+    if (version === null) {
+      throw notFound(VERSION_NOT_FOUND);
+    }
+    return signedContentUrl(context.secrets, asVersion(row, version), { download, version: number });
   };
 
   uploadFields.document.resolve = (
@@ -105,32 +116,7 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
   };
 
   mutations.deleteDocument.resolve = async (_parent: unknown, args: { id: string }, context: Context) => {
-    const row = await ownDocument(context, args.id);
-    const storage = await bucketStorageFor(context, row.bucketId);
-    const versions = await listVersions(context.db, row.id);
-    const older = versions.map(({ objectKey }) => objectKey).filter((objectKey) => objectKey !== row.objectKey);
-    let deleted = 0;
-    // One key per call, which every service takes, and the served one last, so a refusal leaves the document whole.
-    for (const objectKey of [...older, row.objectKey]) {
-      try {
-        // Deleting a key with nothing at it succeeds, so a document whose object is already gone goes quietly.
-        await storage.delete([objectKey]);
-      } catch (error) {
-        const { code } = describeStorageError(error);
-        console.error(`[documents] could not delete an object of ${row.id}: ${errorMessage(error)}`);
-        const soFar =
-          deleted === 0
-            ? 'Nothing was deleted.'
-            : `Only ${deleted} of its older versions were deleted. Try again for the rest.`;
-        throw withCode(
-          `The bucket refused to delete the file${code === null ? '' : ` (${code})`}. ${soFar}`,
-          ErrorCode.StorageError,
-          { errorCode: code },
-        );
-      }
-      deleted += 1;
-    }
-    await context.db.delete(documents).where(and(eq(documents.id, row.id), eq(documents.userId, row.userId)));
+    await deleteDocument(context, args.id);
     return true;
   };
 
@@ -143,6 +129,35 @@ export function applyDocumentsExtension(schema: GraphQLSchema): GraphQLSchema {
     context: Context,
     info: GraphQLResolveInfo,
   ) => selectDocument(context, info, (await rekeyDocument(context, args.id)).id);
+
+  mutations.setLiveVersion.resolve = async (
+    _parent: unknown,
+    args: { id: string },
+    context: Context,
+    info: GraphQLResolveInfo,
+  ) => selectDocument(context, info, (await setLiveVersion(context, args.id)).id);
+
+  mutations.labelVersion.resolve = async (
+    _parent: unknown,
+    args: { id: string; label?: string | null },
+    context: Context,
+    info: GraphQLResolveInfo,
+  ) => {
+    const label = parseOrThrow(versionLabelSchema, args.label);
+    const { version } = await ownVersion(context, args.id);
+    await context.db
+      .update(documentVersions)
+      .set({ label })
+      .where(and(eq(documentVersions.id, version.id), eq(documentVersions.userId, version.userId)));
+    return resolveSelection(info, {
+      db: context.db,
+      table: VERSIONS_TABLE,
+      context,
+      typeNameMapper: typeNames,
+      where: { id: { eq: version.id } },
+      single: true,
+    });
+  };
 
   mutations.moveDocument.resolve = async (
     _parent: unknown,

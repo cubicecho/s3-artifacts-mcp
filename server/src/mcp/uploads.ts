@@ -24,8 +24,10 @@ import { utf8ContentType } from './content-types.ts';
 // hashes it and makes the document ready. A `create_upload` that is never completed is a pending row like any other,
 // so the sweeper drops it, and any object that reached its key, after `UPLOAD_DEFAULTS.pendingTtlMinutes`.
 
-const SHA256 = 'sha256';
-const HEX = 'hex';
+/** The hash a stored file is known by, as `createHash` names it. */
+export const SHA256 = 'sha256';
+/** How a hash is written, as `digest` names it. */
+export const HEX = 'hex';
 /** What a shell's single quotes cannot hold, which a quoted word closes, escapes and reopens around. */
 const SINGLE_QUOTE = /'/g;
 /** Stands for the file in the `curl` command, for the agent to replace. */
@@ -76,7 +78,7 @@ function shellQuote(word: string): string {
  * @param error - What the storage call threw.
  * @returns The error to throw.
  */
-function storageFailure(what: string, error: unknown): Error {
+export function storageFailure(what: string, error: unknown): Error {
   const { code } = describeStorageError(error);
   return new Error(`${what}${code === null ? '' : ` (${code})`}. Try again.`);
 }
@@ -98,6 +100,26 @@ async function discard(ctx: Context, document: Document, storage: Storage): Prom
 }
 
 /**
+ * Encodes text an agent sent inline.
+ *
+ * @param text - The text.
+ * @param tool - The tool it was sent to, for the refusal.
+ * @param instead - What to do with text this long, for the refusal.
+ * @returns Its bytes, as UTF-8.
+ * @throws When it is past `MCP_DEFAULTS.inlineUploadBytes`.
+ */
+export function inlineBody(text: string, tool: string, instead: string): Buffer {
+  const body = Buffer.from(text, 'utf8');
+  const isTooLargeToSend = body.length > inlineUploadBytes;
+  if (isTooLargeToSend) {
+    throw new Error(
+      `The text is ${body.length} bytes of UTF-8; ${tool} takes at most ${inlineUploadBytes} (${describeBytes(inlineUploadBytes)}). ${instead}`,
+    );
+  }
+  return body;
+}
+
+/**
  * Stores text the agent wrote as a new document, ready at once.
  *
  * @param ctx - The call, as the key's owner.
@@ -108,13 +130,7 @@ async function discard(ctx: Context, document: Document, storage: Storage): Prom
  *   bucket refuses the PUT.
  */
 export async function uploadText(ctx: Context, bucket: Bucket, upload: TextUpload): Promise<Document> {
-  const body = Buffer.from(upload.text, 'utf8');
-  if (body.length > inlineUploadBytes) {
-    throw new Error(
-      `The text is ${body.length} bytes of UTF-8; upload_document takes at most ${inlineUploadBytes} (${describeBytes(inlineUploadBytes)}). ` +
-        'Write it to a file and send it with create_upload instead.',
-    );
-  }
+  const body = inlineBody(upload.text, 'upload_document', 'Write it to a file and send it with create_upload instead.');
   const input = {
     bucketId: bucket.id,
     filename: upload.filename,

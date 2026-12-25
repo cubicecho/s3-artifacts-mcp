@@ -203,6 +203,10 @@ export function shareLinkServer(
           throw refuse('Document not found.', 'NOT_FOUND');
         }
         document.objectKey = `${clientId()}-${document.filename}`;
+        document.versions = document.versions?.map((version) => {
+          const isLive = version.id === document.liveVersionId;
+          return { ...version, objectKey: isLive ? document.objectKey : `${clientId()}-${document.filename}` };
+        });
         for (const link of links) {
           if (link.documentId === document.id) {
             link.state = 'revoked';
