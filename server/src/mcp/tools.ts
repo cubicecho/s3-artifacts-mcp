@@ -327,12 +327,14 @@ export function registerTools(server: McpServer, { ctx, userId, bucket }: McpDep
         const details = isLive ? shown : { ...shown, liveVersion: undefined, version: version.number };
         const notes = isLive ? [] : [NOT_LIVE_NOTE];
         const answer = (more?: ContentBlock[]): ToolAnswer => {
-          const note = notes.length === 0 ? {} : { note: notes.join(' ') };
+          const hasNoNotes = notes.length === 0;
+          const note = hasNoNotes ? {} : { note: notes.join(' ') };
           return { data: { document: details, ...note }, more };
         };
         const isText = isTextLike(document.contentType) && document.size <= inlineTextBytes;
         const isBinary = isInlineBinary(document.contentType) && document.size <= inlineBinaryBytes;
-        if (!isText && !isBinary) {
+        const isDetailsOnly = !isText && !isBinary;
+        if (isDetailsOnly) {
           notes.push(tooLargeNote(document));
           return answer();
         }

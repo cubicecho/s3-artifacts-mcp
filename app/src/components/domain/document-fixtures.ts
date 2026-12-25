@@ -512,7 +512,8 @@ export function documentServer(
         return Object.assign(document, serving(document, version));
       },
       labelVersion: (_parent: unknown, args: { id: string; label?: string | null }) => {
-        const label = args.label || null;
+        const isBlank = args.label === '';
+        const label = isBlank ? null : (args.label ?? null);
         calls.labelVersion.push({ id: args.id, label });
         const { document, version } = findVersion(args.id);
         const labelled = { ...version, label };

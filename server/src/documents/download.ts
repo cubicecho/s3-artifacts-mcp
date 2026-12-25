@@ -260,7 +260,8 @@ export function createDownloadHandler({ db, storage: registry, secrets }: Downlo
   const find = async (id: unknown, access: ContentAccess, version: unknown): Promise<Document | null> => {
     const document =
       'token' in access ? await findReadyDocument(db, id) : await findOwnedDocument(db, access.userId, id);
-    if (document === null || document.status !== DocumentStatus.Ready) {
+    const isUnreadable = document === null || document.status !== DocumentStatus.Ready;
+    if (isUnreadable) {
       return null;
     }
     if (version === undefined) {
@@ -284,7 +285,8 @@ export function createDownloadHandler({ db, storage: registry, secrets }: Downlo
     const document = await find(req.params.id, access, req.query[VERSION_PARAM]);
     const isRefused =
       document !== null && 'token' in access && !isValidContentToken(secrets, document, access.token, download);
-    if (document === null || isRefused) {
+    const isUnreadable = document === null || isRefused;
+    if (isUnreadable) {
       throw new RouteError(HttpStatus.NotFound, ErrorCode.NotFound, DOCUMENT_NOT_FOUND);
     }
     return document;

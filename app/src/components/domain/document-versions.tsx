@@ -197,6 +197,7 @@ export function DocumentVersions({ documentId, filename, shownNumber }: Document
   const shown = shownVersion(versions, shownNumber);
   const shownId = shown?.id ?? liveVersionId;
   const listed = showingAll ? versions : versions.slice(0, maxListed);
+  const hasNoVersions = versions.length === 0;
   const hasMore = listed.length < versions.length;
 
   async function makeLive(version: ListedVersion) {
@@ -219,35 +220,34 @@ export function DocumentVersions({ documentId, filename, shownNumber }: Document
       contentSlot={
         <div className="grid gap-4">
           {failure && <Alert variant="destructive" title={failure.title} description={failure.message} />}
-          {versions.length === 0 ? (
+          {hasNoVersions ? (
             <LoadState compact query={queryLike(result)} what="the versions" count={versions.length} />
           ) : (
             <List
               label="Versions"
-              contentSlot={listed.map((version) => (
-                <VersionRow
-                  key={version.id}
-                  version={version}
-                  path={
-                    version.id === liveVersionId
-                      ? documentPath(documentId)
-                      : documentVersionPath(documentId, version.number)
-                  }
-                  isLive={version.id === liveVersionId}
-                  isShown={version.id === shownId}
-                  busy={rollback.loading}
-                  filename={filename}
-                  downloadUrl={() => fetchContentUrl(client, documentId, { download: true, version: version.number })}
-                  onDownloadError={(error) =>
-                    setFailure({
-                      title: `Could not download version ${version.number}`,
-                      message: describeError(error),
-                    })
-                  }
-                  onLabel={() => setLabelling(version)}
-                  onMakeLive={() => void makeLive(version)}
-                />
-              ))}
+              contentSlot={listed.map((version) => {
+                const isLive = version.id === liveVersionId;
+                return (
+                  <VersionRow
+                    key={version.id}
+                    version={version}
+                    path={isLive ? documentPath(documentId) : documentVersionPath(documentId, version.number)}
+                    isLive={isLive}
+                    isShown={version.id === shownId}
+                    busy={rollback.loading}
+                    filename={filename}
+                    downloadUrl={() => fetchContentUrl(client, documentId, { download: true, version: version.number })}
+                    onDownloadError={(error) =>
+                      setFailure({
+                        title: `Could not download version ${version.number}`,
+                        message: describeError(error),
+                      })
+                    }
+                    onLabel={() => setLabelling(version)}
+                    onMakeLive={() => void makeLive(version)}
+                  />
+                );
+              })}
             />
           )}
           {hasMore && (
