@@ -222,7 +222,8 @@ every bucket, and on a writable one `upload_document`, `create_upload`,
 Tags are named, not picked by id: a name matches ignoring case, and one you have no tag for is
 made. `list_documents` filters by `tags` with `match: "any"` or `"all"`, and
 every document a tool answers carries its tags and `liveVersion`, the number of
-the version it serves.
+the version it serves. An earlier version read with `get_document` carries
+`version` instead, its own number, so it can't be taken as the base of an update.
 
 ## How an agent uploads
 
