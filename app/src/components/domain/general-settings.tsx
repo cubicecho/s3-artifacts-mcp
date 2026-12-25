@@ -116,7 +116,8 @@ export function uploadLimitError(
  * @returns The problem, or undefined when there is none.
  */
 export function keepVersionsError(count: number | null, maxKeepVersions: number): string | undefined {
-  if (count === null || !Number.isInteger(count)) {
+  const isNotWhole = count === null || !Number.isInteger(count);
+  if (isNotWhole) {
     return 'Enter a whole number of versions';
   }
   const isInRange = count >= 1 && count <= maxKeepVersions;
